@@ -17,8 +17,11 @@ namespace deepmd {
 /**
  * @brief PyTorch backend for DeepMLU.
  *
- * Loads a compiled MLU model (.pth) and evaluates the per-frame U
- * prediction each timestep.
+ * Loads a compiled MLU model (.pth) and evaluates the uparam prediction
+ * each timestep: dim_uparam scalars per frame for an intensive model, or
+ * the row-major (nlocal, dim_uparam) per-atom values for a non-intensive
+ * one (an MLUV model predicts one U followed by dim_uparam - 1 V entries
+ * per atom, in neighbor-list slot order).
  **/
 class DeepMLUPT : public DeepMLUBackend {
  public:
@@ -81,6 +84,7 @@ class DeepMLUPT : public DeepMLUBackend {
   double rcut;
   int ntypes;
   int dfparam;
+  int duparam_;
   std::string var_name;
   int task_dim_;
   bool intensive_{true};

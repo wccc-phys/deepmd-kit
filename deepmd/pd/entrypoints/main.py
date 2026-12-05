@@ -260,6 +260,11 @@ def train(
     config = j_loader(input_file)
     validate_task_sampling_backend(config.get("training", {}), "pd")
     config["model"] = expand_model_preset(config["model"])
+    from deepmd.pd.model.model import (
+        reject_uparam,
+    )
+
+    reject_uparam(config["model"])
     # ensure suffix, as in the command line help, we say "path prefix of checkpoint files"
     if init_model is not None and not init_model.endswith(".pd"):
         init_model += ".pd"
@@ -397,7 +402,6 @@ def freeze(
                 InputSpec([-1, 9], dtype="float64", name="box"),  # box
                 None,  # fparam
                 None,  # aparam
-                None,  # uparam
                 # InputSpec([], dtype="bool", name="do_atomic_virial"),  # do_atomic_virial
                 do_atomic_virial,  # do_atomic_virial
             ],
@@ -420,7 +424,6 @@ def freeze(
                 InputSpec([-1, -1], dtype="int64", name="mapping"),  # mapping
                 None,  # fparam
                 None,  # aparam
-                None,  # uparam
                 # InputSpec([], dtype="bool", name="do_atomic_virial"),  # do_atomic_virial
                 do_atomic_virial,  # do_atomic_virial
                 (
@@ -439,7 +442,6 @@ def freeze(
         "get_buffer_rcut",
         "get_buffer_type_map",
         "get_buffer_dim_fparam",
-        "get_buffer_dim_uparam",
         "get_buffer_dim_aparam",
         "get_buffer_intensive",
         "get_buffer_sel_type",

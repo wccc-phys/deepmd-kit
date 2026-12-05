@@ -1520,9 +1520,9 @@ class DeepPot : public DeepBaseModel {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -1594,9 +1594,9 @@ class DeepPot : public DeepBaseModel {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -1675,9 +1675,9 @@ class DeepPot : public DeepBaseModel {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -1757,9 +1757,9 @@ class DeepPot : public DeepBaseModel {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -1842,9 +1842,9 @@ class DeepPot : public DeepBaseModel {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -1905,9 +1905,9 @@ class DeepPot : public DeepBaseModel {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -2140,9 +2140,9 @@ class DeepSpin : public DeepBaseModel {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -2223,9 +2223,9 @@ class DeepSpin : public DeepBaseModel {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -2315,9 +2315,9 @@ class DeepSpin : public DeepBaseModel {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -2401,9 +2401,9 @@ class DeepSpin : public DeepBaseModel {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -2834,9 +2834,9 @@ class DeepPotModelDevi : public DeepBaseModelDevi {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -2926,9 +2926,9 @@ class DeepPotModelDevi : public DeepBaseModelDevi {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -3036,9 +3036,9 @@ class DeepPotModelDevi : public DeepBaseModelDevi {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -3138,9 +3138,9 @@ class DeepPotModelDevi : public DeepBaseModelDevi {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -3352,9 +3352,9 @@ class DeepSpinModelDevi : public DeepBaseModelDevi {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -3461,9 +3461,9 @@ class DeepSpinModelDevi : public DeepBaseModelDevi {
    *x 9 (PBC) or empty (no PBC).
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -3588,9 +3588,9 @@ class DeepSpinModelDevi : public DeepBaseModelDevi {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the
@@ -3703,9 +3703,9 @@ class DeepSpinModelDevi : public DeepBaseModelDevi {
    * @param[in] ago Update the internal neighbour list if ago is 0.
    * @param[in] fparam The frame parameter.
    * @param[in] uparam The uparam (DFT+U parameter). The array can be of size :
-   * nframes x dim_fparam.
-   * dim_fparam. Then all frames are assumed to be provided with the same
-   *fparam.
+   * nframes x dim_uparam.
+   * dim_uparam. Then all frames are assumed to be provided with the same
+   *uparam.
    * @param[in] aparam The atomic parameter The array can be of size :
    * nframes x natoms x dim_aparam.
    * natoms x dim_aparam. Then all frames are assumed to be provided with the

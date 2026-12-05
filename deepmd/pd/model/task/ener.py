@@ -44,7 +44,6 @@ class EnergyFittingNet(InvarFitting):
         mixed_types: bool = True,
         seed: int | list[int] | None = None,
         type_map: list[str] | None = None,
-        default_uparam: float | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -63,7 +62,6 @@ class EnergyFittingNet(InvarFitting):
             mixed_types=mixed_types,
             seed=seed,
             type_map=type_map,
-            default_uparam=default_uparam,
             **kwargs,
         )
 

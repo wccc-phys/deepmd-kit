@@ -59,6 +59,7 @@ from deepmd.pt.loss import (
     EnergyStdLoss,
     GridDensityLoss,
     MLULoss,
+    MLUVLoss,
     PopulationLoss,
     PropertyLoss,
     TaskLoss,
@@ -75,6 +76,9 @@ from deepmd.pt.model.model import (
 )
 from deepmd.pt.model.model.sezm_model import (
     SeZMModel,
+)
+from deepmd.pt.train.mluv_data import (
+    setup_mluv_from_data,
 )
 from deepmd.pt.optimizer import (
     AdaMuonOptimizer,
@@ -429,6 +433,10 @@ class Trainer:
                 model_params,
                 resuming=resuming,
             )
+        # MLUV: read the Hubbard channel table, nmax and the U/V statistics
+        # from the term tables of the training data, before the loss and the
+        # data requirements (whose uparam ndof depends on nmax) are built.
+        setup_mluv_from_data(self.model, training_data)
         # SeZM specific process for DeNS training
         prepare_model_for_loss(self.model, loss_params_for_model)
 
@@ -2445,6 +2453,11 @@ def get_loss(
         loss_params["task_dim"] = task_dim
         loss_params["intensive"] = intensive
         return MLULoss(**loss_params)
+    elif loss_type == "mluv":
+        # nmax (the number of term rows per frame) comes from the data; the
+        # trainer has set it on the fitting at start-up
+        loss_params["nmax"] = getattr(_model.atomic_model.fitting_net, "nmax", None)
+        return MLUVLoss(**loss_params)
     elif loss_type == "population":
         loss_params["starter_learning_rate"] = start_lr
         return PopulationLoss(**loss_params)

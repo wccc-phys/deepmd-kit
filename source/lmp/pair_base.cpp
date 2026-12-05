@@ -478,6 +478,7 @@ PairDeepBaseModel::PairDeepBaseModel(LAMMPS* lmp,
   do_fix_uparam = false;
   do_mlu_model = false;
   mlu_predicted_u = 0.0;
+  mlu_dim_uparam = 0;
   fix_uparam_index = -1;
   do_compute_aparam = false;
   is_restart = false;
@@ -599,6 +600,28 @@ void* PairDeepBaseModel::extract(const char* str, int& dim) {
   if (strcmp(str, "u") == 0) {
     dim = 0;
     return (void*)&mlu_predicted_u;
+  }
+  if (strcmp(str, "mlu_uparam") == 0) {
+    // The full mlu_model prediction: (nlocal, mlu_dim_uparam) rows of an
+    // MLUV model whose energy model reads the U column only.
+    if (do_mlu_model && mlu_dim_uparam > 1 &&
+        mlu_uparam.size() ==
+            static_cast<size_t>(mlu_dim_uparam) * atom->nlocal) {
+      dim = mlu_dim_uparam;
+      return (void*)&mlu_uparam[0];
+    }
+    return NULL;
+  }
+  if (strcmp(str, "uparam") == 0) {
+    // Per-atom parameter columns exist only on the mlu_model path, where
+    // `uparam` holds the row-major (nlocal, dim_uparam) prediction.
+    if (do_mlu_model && dim_uparam > 0 &&
+        uparam.size() == static_cast<size_t>(dim_uparam) * atom->nlocal &&
+        !uparam.empty()) {
+      dim = dim_uparam;
+      return (void*)&uparam[0];
+    }
+    return NULL;
   }
   return NULL;
 }

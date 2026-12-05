@@ -30,6 +30,9 @@ from deepmd.infer.deep_property import (
 from deepmd.infer.model_test import (
     build_tester,
 )
+from deepmd.infer.model_test.mluv import (
+    MLUVTester,
+)
 from deepmd.utils import random as dp_random
 from deepmd.utils.compat import (
     update_deepmd_input,
@@ -50,6 +53,17 @@ from deepmd.utils.weight_avg import (
 __all__ = ["test"]
 
 log = logging.getLogger(__name__)
+
+
+def _is_mluv(dp: Any) -> bool:
+    """Whether the evaluator wraps an mluv (Hubbard U and V) model."""
+    try:
+        script = dp.get_model_def_script()
+    except Exception:
+        return False
+    return isinstance(script, dict) and (
+        script.get("fitting_net", {}).get("type") == "mluv"
+    )
 
 
 def test(
@@ -148,9 +162,14 @@ def test(
     # Auto-detect atomic mode for property models (e.g. MLU).
     # When the model has per-atom outputs (intensive=False),
     # enable per-atom label testing regardless of --atomic CLI flag.
-    if isinstance(dp, DeepProperty) and not dp.get_intensive():
+    if _is_mluv(dp):
+        # an mluv model reports the Hubbard U and V errors separately
         atomic = True
-    tester = build_tester(dp, atomic=atomic, symm_virial=symm_virial)
+        tester = MLUVTester(dp)
+    else:
+        if isinstance(dp, DeepProperty) and not dp.get_intensive():
+            atomic = True
+        tester = build_tester(dp, atomic=atomic, symm_virial=symm_virial)
     if symm_virial:
         log.info("# symm_v=1")
 

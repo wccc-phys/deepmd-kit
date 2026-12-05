@@ -50,12 +50,27 @@ class DeepProperty(DeepEval):
         In property_fitting, the output definition is known after the model is loaded.
         We need to rewrite the output definition and related information.
         """
+        var_name = self.get_var_name()
+        shape = [self.get_task_dim()]
+        # the model knows the width of its atomic output: one value per task
+        # for an ordinary property, one U plus one V per neighbor-list slot
+        # for an mluv model
+        try:
+            model_def = self.deep_eval.get_model_output_def()
+        except (AttributeError, NotImplementedError):
+            model_def = None
+        if model_def is not None:
+            for key in (f"atom_{var_name}", var_name):
+                vdef = model_def.var_defs.get(key)
+                if vdef is not None and len(vdef.shape) == 1:
+                    shape = list(vdef.shape)
+                    break
         self.output_def = ModelOutputDef(
             FittingOutputDef(
                 [
                     OutputVariableDef(
-                        self.get_var_name(),
-                        shape=[self.get_task_dim()],
+                        var_name,
+                        shape=shape,
                         reducible=True,
                         atomic=True,
                         intensive=self.get_intensive(),
@@ -141,12 +156,14 @@ class DeepProperty(DeepEval):
             uparam=uparam,
             **kwargs,
         )
-        property = results[f"{self.get_var_name()}_redu"].reshape(
-            nframes, self.get_task_dim()
-        )
+        # width of one value: the task dimension, or more for a model whose
+        # atomic output carries extra columns (an mluv model: one U plus one
+        # V per neighbor-list slot)
+        width = self.output_def.var_defs[self.get_var_name()].shape[-1]
+        property = results[f"{self.get_var_name()}_redu"].reshape(nframes, width)
         if atomic:
             atomic_property = results[self.get_var_name()].reshape(
-                nframes, natoms, self.get_task_dim()
+                nframes, natoms, width
             )
             return (
                 property,

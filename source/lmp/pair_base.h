@@ -43,6 +43,7 @@ class PairDeepBaseModel : public Pair {
   void cum_sum(std::map<int, int>&, std::map<int, int>&);
   int get_dim_fparam() const { return dim_fparam; }
   int get_dim_uparam() const { return dim_uparam; }
+  int get_mlu_dim_uparam() const { return mlu_dim_uparam; }
 
   std::string get_file_content(const std::string& model);
   std::vector<std::string> get_file_content(
@@ -97,9 +98,21 @@ class PairDeepBaseModel : public Pair {
   bool do_mlu_model;
   std::string mlu_model_file;
   int dim_uparam;
+  // Frame-level uparam (dim_uparam entries from keywords/compute/fix), or
+  // the row-major (nlocal, dim_uparam) per-atom prediction on the
+  // mlu_model path.
   std::vector<double> uparam;
   double mlu_predicted_u;  ///< MLU-predicted Hubbard U (accessible via
                            ///< extract("u"))
+  // LAMMPS type -> type index of the mlu_model, found by element name (the
+  // mlu_model may have a wider type map than the energy model); -1 for a
+  // type without atoms.
+  std::vector<int> mlu_type_idx_map;
+  // The full mlu_model prediction, row-major (nlocal, mlu_dim_uparam).  An
+  // MLUV model gives one U and its V entries per atom; when the energy model
+  // reads the U only, the V entries stay here for compute deepmd/u.
+  int mlu_dim_uparam;
+  std::vector<double> mlu_uparam;
 
   void parse_spin_vector_option(std::vector<double>& values,
                                 const std::string& option,

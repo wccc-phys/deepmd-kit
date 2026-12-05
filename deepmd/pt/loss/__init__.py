@@ -21,6 +21,9 @@ from .loss import (
 from .mlu import (
     MLULoss,
 )
+from .mluv import (
+    MLUVLoss,
+)
 from .population import (
     PopulationLoss,
 )
@@ -39,6 +42,7 @@ __all__ = [
     "EnergyStdLoss",
     "GridDensityLoss",
     "MLULoss",
+    "MLUVLoss",
     "PopulationLoss",
     "PropertyLoss",
     "TaskLoss",

@@ -21,6 +21,9 @@ from .fitting import (
 from .mlu import (
     MLUFitting,
 )
+from .mluv import (
+    MLUVFitting,
+)
 from .polarizability import (
     PolarFittingNet,
 )
@@ -43,6 +46,7 @@ __all__ = [
     "EnergyFittingNetDirect",
     "Fitting",
     "MLUFitting",
+    "MLUVFitting",
     "PolarFittingNet",
     "PopulationFittingNet",
     "PropertyFittingNet",

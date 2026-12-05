@@ -50,6 +50,9 @@ from deepmd.pt.infer import (
 from deepmd.pt.model.model import (
     BaseModel,
 )
+from deepmd.pt.model.model.property_model import (
+    PropertyModelMLUV,
+)
 from deepmd.pt.modifier import (
     get_data_modifier,
 )
@@ -380,6 +383,51 @@ def _autodetect_mlu_mode(
             )
 
 
+def _autodetect_mluv_layout(
+    model_params: dict,
+    training_systems: list | str,
+) -> None:
+    """Check the term-list layout of the uparam data of an mluv model.
+
+    The mluv fitting trains on the term-list layout ``(nf, nmax, 6)`` only;
+    ``nmax`` is read from the data and must agree across systems. The
+    legacy layouts ``(nf, 1)`` / ``(nf, natoms)`` are only supported by the
+    ``mlu`` fitting.
+    """
+    fitting = model_params.get("fitting_net", {})
+    if fitting.get("type") != "mluv":
+        return
+
+    import numpy as np
+
+    if isinstance(training_systems, str):
+        training_systems = [training_systems]
+    nmax = None
+    for sys_path in training_systems:
+        candidates = sorted(Path(sys_path).glob("set.*/uparam.npy"))
+        if not candidates:
+            raise ValueError(
+                f"No uparam.npy found in the data system {sys_path}; the "
+                "mluv fitting requires the term-list layout (nf, nmax, 6)."
+            )
+        arr = np.load(candidates[0], mmap_mode="r")
+        if arr.ndim != 3 or arr.shape[-1] != 6:
+            raise ValueError(
+                f"The uparam.npy of system {sys_path} has shape "
+                f"{tuple(arr.shape)}; the mluv fitting requires the "
+                "term-list layout (nf, nmax, 6). The legacy layouts are "
+                'only supported by fitting type "mlu".'
+            )
+        if nmax is None:
+            nmax = int(arr.shape[1])
+        elif nmax != int(arr.shape[1]):
+            raise ValueError(
+                "nmax of the term tables is inconsistent across systems: "
+                f"{nmax} vs {arr.shape[1]} ({sys_path})."
+            )
+    log.info(f"mluv term table detected: nmax={nmax}")
+
+
 def train(
     input_file: str,
     init_model: str | None,
@@ -481,9 +529,19 @@ def train(
             config["model"],
             config["training"]["training_data"].get("systems", []),
         )
+        _autodetect_mluv_layout(
+            config["model"],
+            config["training"]["training_data"].get("systems", []),
+        )
     else:
         for model_item in config["model"]["model_dict"]:
             _autodetect_mlu_mode(
+                config["model"]["model_dict"][model_item],
+                config["training"]["data_dict"][model_item]["training_data"].get(
+                    "systems", []
+                ),
+            )
+            _autodetect_mluv_layout(
                 config["model"]["model_dict"][model_item],
                 config["training"]["data_dict"][model_item]["training_data"].get(
                     "systems", []
@@ -551,6 +609,15 @@ def freeze(
     tester = inference.Tester(model, head=head)
     model = tester.model
     model.eval()
+    if getattr(
+        getattr(getattr(model, "atomic_model", None), "fitting_net", None),
+        "requires_pair_geometry",
+        False,
+    ):
+        # mluv: expose the uparam ABI getters (get_dim_uparam -> 1 + nv) on
+        # the scripted module; the eager class keeps them absent so the
+        # training pipeline keeps routing `uparam` to the labels
+        model.__class__ = PropertyModelMLUV
     model = torch.jit.script(model)
 
     dm_output = "data_modifier.pth"

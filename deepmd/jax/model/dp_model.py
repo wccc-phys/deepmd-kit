@@ -97,8 +97,13 @@ def make_jax_dp_model_from_dpmodel(
             neighbor_list: NeighborList | None = None,
             neighbor_graph_method: str | None = None,
             spin: jnp.ndarray | None = None,
+            uparam: jnp.ndarray | None = None,
         ) -> dict[str, jnp.ndarray]:
             """Build neighbors eagerly and evaluate the compiled lower contract."""
+            if uparam is not None:
+                raise NotImplementedError(
+                    "uparam (DFT+U) is not supported by the JAX backend."
+                )
             if not self.uses_full_neighbor_list() or neighbor_graph_method not in (
                 None,
                 "dense",
@@ -129,7 +134,7 @@ def make_jax_dp_model_from_dpmodel(
                 )
             if self.has_spin() and spin is None:
                 raise ValueError("A native-spin model requires per-atom spin vectors.")
-            cc, bb, fp, ap, cs, sp, input_prec = self._input_type_cast(
+            cc, bb, fp, up, ap, cs, sp, input_prec = self._input_type_cast(
                 coord,
                 box=box,
                 fparam=fparam,
@@ -137,6 +142,10 @@ def make_jax_dp_model_from_dpmodel(
                 charge_spin=charge_spin,
                 spin=spin,
             )
+            if up is not None:
+                raise NotImplementedError(
+                    "uparam (DFT+U) is not supported by the JAX backend."
+                )
             result = model_call_from_call_lower(
                 call_lower=partial(self.call_common_lower, spin=sp),
                 rcut=self.get_rcut(),
@@ -171,7 +180,12 @@ def make_jax_dp_model_from_dpmodel(
             comm_dict: dict | None = None,
             charge_spin: jnp.ndarray | None = None,
             spin: jnp.ndarray | None = None,
+            uparam: jnp.ndarray | None = None,
         ) -> dict[str, jnp.ndarray]:
+            if uparam is not None:
+                raise NotImplementedError(
+                    "uparam (DFT+U) is not supported by the JAX backend."
+                )
             if self.uses_full_neighbor_list():
                 if comm_dict is not None:
                     raise NotImplementedError(
@@ -219,8 +233,13 @@ def make_jax_dp_model_from_dpmodel(
             comm_dict: dict | None = None,
             charge_spin: jnp.ndarray | None = None,
             spin: jnp.ndarray | None = None,
+            uparam: jnp.ndarray | None = None,
         ) -> dict[str, jnp.ndarray]:
             """Evaluate a fixed-capacity neighbor list, including native spin."""
+            if uparam is not None:
+                raise NotImplementedError(
+                    "uparam (DFT+U) is not supported by the JAX backend."
+                )
             nf, nall = extended_atype.shape
             extended_coord = extended_coord.reshape(nf, nall, 3)
             nlist = self.format_nlist(
@@ -229,7 +248,7 @@ def make_jax_dp_model_from_dpmodel(
                 nlist,
                 extra_nlist_sort=self.need_sorted_nlist_for_lower(),
             )
-            cc, _, fp, ap, cs, sp, input_prec = self._input_type_cast(
+            cc, _, fp, up, ap, cs, sp, input_prec = self._input_type_cast(
                 extended_coord,
                 fparam=fparam,
                 aparam=aparam,

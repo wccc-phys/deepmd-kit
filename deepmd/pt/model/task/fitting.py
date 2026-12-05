@@ -70,7 +70,32 @@ class Fitting(torch.nn.Module, BaseFitting):
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         if cls is Fitting:
             return BaseFitting.__new__(BaseFitting, *args, **kwargs)
-        return super().__new__(cls)
+        obj = super().__new__(cls)
+        # Capability flag read by DPAtomicModel.forward_atomic: fittings that
+        # need the pair geometry (mluv) declare it. The attribute lives on
+        # every fitting instance and the setter below is a no-op stub, so
+        # the model call chain stays TorchScript-scriptable for all types.
+        # (Also assigned in __init__: the plugin registry builds instances
+        # through object.__new__ and never sees this override.)
+        obj.requires_pair_geometry = False
+        return obj
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.requires_pair_geometry = False
+
+    def set_pair_geometry(
+        self,
+        nlist: torch.Tensor,
+        extended_coord: torch.Tensor,
+        mapping: Optional[torch.Tensor] = None,  # noqa: UP045 (TorchScript)
+    ) -> None:
+        """Store the pair geometry of the current forward.
+
+        Overridden by fittings that declare ``requires_pair_geometry``; a
+        no-op for every other fitting.
+        """
+        return None
 
     def share_params(
         self,

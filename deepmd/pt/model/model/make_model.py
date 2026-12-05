@@ -136,6 +136,45 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type:
                 check_frequency,
             )
 
+        @torch.jit.ignore
+        def forward_common_cond(
+            self,
+            cond: "FittingParams",
+            coord: torch.Tensor,
+            atype: torch.Tensor,
+            box: torch.Tensor | None = None,
+            fparam: torch.Tensor | None = None,
+            uparam: torch.Tensor | None = None,
+            aparam: torch.Tensor | None = None,
+            do_atomic_virial: bool = False,
+            coord_corr_for_virial: torch.Tensor | None = None,
+            charge_spin: torch.Tensor | None = None,
+        ) -> dict[str, torch.Tensor]:
+            """Registry form of :meth:`forward_common`.
+
+            Conditioning parameters missing from the explicit arguments are
+            taken from ``cond``; explicit arguments win.  The container is
+            not part of the scripted signature because TorchScript cannot
+            type it.
+            """
+            fparam, uparam, aparam, charge_spin = cond.absorb(
+                fparam=fparam,
+                uparam=uparam,
+                aparam=aparam,
+                charge_spin=charge_spin,
+            )
+            return self.forward_common(
+                coord,
+                atype,
+                box=box,
+                fparam=fparam,
+                uparam=uparam,
+                aparam=aparam,
+                do_atomic_virial=do_atomic_virial,
+                coord_corr_for_virial=coord_corr_for_virial,
+                charge_spin=charge_spin,
+            )
+
         # cannot use the name forward. torch script does not work
         def forward_common(
             self,
@@ -148,17 +187,7 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type:
             do_atomic_virial: bool = False,
             coord_corr_for_virial: torch.Tensor | None = None,
             charge_spin: torch.Tensor | None = None,
-            cond: "FittingParams | None" = None,
         ) -> dict[str, torch.Tensor]:
-            # Registry container: fill any missing conditioning parameter
-            # from ``cond`` (explicit arguments win).
-            if cond is not None:
-                fparam = fparam if fparam is not None else cond.fparam
-                uparam = uparam if uparam is not None else cond.uparam
-                aparam = aparam if aparam is not None else cond.aparam
-                charge_spin = (
-                    charge_spin if charge_spin is not None else cond.charge_spin
-                )
             """Return model prediction.
 
             Parameters
@@ -388,6 +417,51 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type:
                 model_forward=self.predict_atomic_outputs_for_stat,
             )
 
+        @torch.jit.ignore
+        def forward_common_lower_cond(
+            self,
+            cond: "FittingParams",
+            extended_coord: torch.Tensor,
+            extended_atype: torch.Tensor,
+            nlist: torch.Tensor,
+            mapping: torch.Tensor | None = None,
+            fparam: torch.Tensor | None = None,
+            uparam: torch.Tensor | None = None,
+            aparam: torch.Tensor | None = None,
+            do_atomic_virial: bool = False,
+            comm_dict: dict[str, torch.Tensor] | None = None,
+            extra_nlist_sort: bool = False,
+            extended_coord_corr: torch.Tensor | None = None,
+            charge_spin: torch.Tensor | None = None,
+        ) -> dict[str, torch.Tensor]:
+            """Registry form of :meth:`forward_common_lower`.
+
+            Conditioning parameters missing from the explicit arguments are
+            taken from ``cond``; explicit arguments win.  The container is
+            not part of the scripted signature because TorchScript cannot
+            type it.
+            """
+            fparam, uparam, aparam, charge_spin = cond.absorb(
+                fparam=fparam,
+                uparam=uparam,
+                aparam=aparam,
+                charge_spin=charge_spin,
+            )
+            return self.forward_common_lower(
+                extended_coord,
+                extended_atype,
+                nlist,
+                mapping=mapping,
+                fparam=fparam,
+                uparam=uparam,
+                aparam=aparam,
+                do_atomic_virial=do_atomic_virial,
+                comm_dict=comm_dict,
+                extra_nlist_sort=extra_nlist_sort,
+                extended_coord_corr=extended_coord_corr,
+                charge_spin=charge_spin,
+            )
+
         def forward_common_lower(
             self,
             extended_coord: torch.Tensor,
@@ -402,14 +476,7 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type:
             extra_nlist_sort: bool = False,
             extended_coord_corr: torch.Tensor | None = None,
             charge_spin: torch.Tensor | None = None,
-            cond: "FittingParams | None" = None,
         ) -> dict[str, torch.Tensor]:
-            # Registry container: fill any missing conditioning parameter
-            # from ``cond`` (explicit arguments win).
-            if cond is not None:
-                fparam = fparam if fparam is not None else cond.fparam
-                uparam = uparam if uparam is not None else cond.uparam
-                aparam = aparam if aparam is not None else cond.aparam
             """Return model prediction. Lower interface that takes
             extended atomic coordinates and types, nlist, and mapping
             as input, and returns the predictions on the extended region.

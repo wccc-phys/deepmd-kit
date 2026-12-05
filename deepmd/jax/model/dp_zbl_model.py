@@ -52,7 +52,12 @@ class DPZBLModel(DPZBLModelDP):
         extended_coord_corr: jnp.ndarray | None = None,
         comm_dict: dict | None = None,
         charge_spin: jnp.ndarray | None = None,
+        uparam: jnp.ndarray | None = None,
     ) -> dict[str, jnp.ndarray]:
+        if uparam is not None:
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the JAX backend."
+            )
         del comm_dict  # JAX path has no MPI ghost exchange
         return forward_common_atomic(
             self,

@@ -285,11 +285,8 @@ class DeepPotPD : public DeepPotBackend {
    * @return Always false for Paddle backend.
    **/
   bool has_default_fparam() const { return false; };
-  int dim_uparam() const { return duparam; };
-  bool has_default_uparam() const { return false; };
-  void set_uparam(const std::vector<double>& uparam) override {
-    uparam_ = uparam;
-  };
+  int dim_uparam() const override { return 0; };
+  bool has_default_uparam() const override { return false; };
 
   /**
    * @brief Print the shape of given tensor.
@@ -409,10 +406,8 @@ class DeepPotPD : public DeepPotBackend {
   int ntypes;
   int ntypes_spin;
   int dfparam;
-  int duparam{0};
   int daparam;
   int aparam_nall;
-  std::vector<double> uparam_;
   // copy neighbor list info from host
   // config & predictor for model.forward
   std::shared_ptr<paddle_infer::Config> config;

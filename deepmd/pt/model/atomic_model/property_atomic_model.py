@@ -8,6 +8,9 @@ import torch
 from deepmd.pt.model.task.mlu import (
     MLUFitting,
 )
+from deepmd.pt.model.task.mluv import (
+    MLUVFitting,
+)
 from deepmd.pt.model.task.property import (
     PropertyFittingNet,
 )
@@ -16,7 +19,7 @@ from .dp_atomic_model import (
     DPAtomicModel,
 )
 
-_ALLOWED_PROPERTY_FITTINGS = (PropertyFittingNet, MLUFitting)
+_ALLOWED_PROPERTY_FITTINGS = (PropertyFittingNet, MLUFitting, MLUVFitting)
 
 
 class DPPropertyAtomicModel(DPAtomicModel):
@@ -38,6 +41,21 @@ class DPPropertyAtomicModel(DPAtomicModel):
         """Whether the fitting property is intensive."""
         return self.fitting_net.get_intensive()
 
+    def compute_or_load_out_stat(
+        self,
+        merged: Any,
+        stat_file_path: Any = None,
+    ) -> None:
+        """Compute the output statistics for the fitting net.
+
+        Fittings that normalize their own output per channel (mluv) derive
+        their statistics from the Hubbard terms themselves; the per-type
+        label statistics do not apply.
+        """
+        if getattr(self.fitting_net, "own_out_stat", False):
+            return
+        super().compute_or_load_out_stat(merged, stat_file_path=stat_file_path)
+
     def apply_out_stat(
         self,
         ret: dict[str, torch.Tensor],
@@ -54,6 +72,9 @@ class DPPropertyAtomicModel(DPAtomicModel):
             The atom types. nf x nloc. It is useless in property fitting.
 
         """
+        if getattr(self.fitting_net, "own_out_stat", False):
+            # mluv applies its per-channel statistics inside the fitting
+            return ret
         out_bias, out_std = self._fetch_out_stat(self.bias_keys)
         if self.get_compute_stats_distinguish_types():
             for kk in self.bias_keys:

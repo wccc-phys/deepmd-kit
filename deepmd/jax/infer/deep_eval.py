@@ -356,11 +356,6 @@ class DeepEval(DeepEvalBackend):
             The array can be of size :
             - nframes x dim_fparam.
             - dim_fparam. Then all frames are assumed to be provided with the same fparam.
-        uparam
-            The DFT+U parameter.
-            The array can be of size :
-            - nframes x dim_uparam.
-            - dim_uparam. Then all frames are assumed to be provided with the same uparam.
         aparam
             The atomic parameter
             The array can be of size :
@@ -383,6 +378,11 @@ class DeepEval(DeepEvalBackend):
         # convert all of the input to numpy array
         charge_spin = kwargs.pop("charge_spin", None)
         spin = kwargs.pop("spin", None)
+        uparam = kwargs.pop("uparam", None)
+        if uparam is not None:
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the JAX backend."
+            )
         atom_types = np.array(atom_types, dtype=np.int32)
         coords = np.array(coords)
         if cells is not None:
@@ -531,7 +531,6 @@ class DeepEval(DeepEvalBackend):
         cells: np.ndarray | None,
         atom_types: np.ndarray,
         fparam: np.ndarray | None,
-        uparam: np.ndarray | None,
         aparam: np.ndarray | None,
         charge_spin: np.ndarray | None,
         request_defs: list[OutputVariableDef],
@@ -564,17 +563,6 @@ class DeepEval(DeepEvalBackend):
             )
         else:
             fparam_input = None
-        if uparam is not None:
-            uparam_input = uparam.reshape(nframes, self.get_dim_uparam())
-        elif self.dp.has_default_uparam():
-            default_uparam = self.dp.get_default_uparam()
-            assert default_uparam is not None
-            uparam_input = np.tile(
-                np.array(default_uparam, dtype=GLOBAL_NP_FLOAT_PRECISION),
-                (nframes, 1),
-            )
-        else:
-            uparam_input = None
         if aparam is not None:
             aparam_input = aparam.reshape(nframes, natoms, self.get_dim_aparam())
         else:
@@ -598,7 +586,6 @@ class DeepEval(DeepEvalBackend):
         model_kwargs = {
             "box": to_jax_array(box_input),
             "fparam": to_jax_array(fparam_input),
-            "uparam": to_jax_array(uparam_input),
             "aparam": to_jax_array(aparam_input),
             "do_atomic_virial": do_atomic_virial,
         }
@@ -792,15 +779,3 @@ class DeepEval(DeepEvalBackend):
         stability and computes the predicate directly.
         """
         return self.dp.get_default_chg_spin() is not None
-
-    def has_default_uparam(self) -> bool:
-        """Check if the model has default DFT+U parameters."""
-        return self.dp.has_default_uparam()
-
-    def get_default_uparam(self) -> list[float] | None:
-        """Get the default DFT+U parameters."""
-        return (
-            self.dp.get_default_uparam()
-            if hasattr(self.dp, "get_default_uparam")
-            else None
-        )

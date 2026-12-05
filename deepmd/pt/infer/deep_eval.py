@@ -113,6 +113,20 @@ _EMBEDDING_DTYPE_TO_TORCH = {
 }
 
 
+def _rebuild_from_state_dict(model: torch.nn.Module, state_dict: dict) -> None:
+    """Let submodules that carry data-derived parts rebuild them.
+
+    A model is rebuilt from its training configuration when a checkpoint is
+    loaded; anything the trainer derived from the data (the channel table of
+    an ``mluv`` fitting) is restored by the submodule's own
+    ``rebuild_from_state_dict``.  Modules without that method are skipped.
+    """
+    for module in model.modules():
+        rebuild = getattr(module, "rebuild_from_state_dict", None)
+        if callable(rebuild):
+            rebuild(state_dict)
+
+
 def _is_sezm_model_params(model_params: dict[str, Any]) -> bool:
     """Return whether the params describe a SeZM / DPA4 model."""
     model_type = str(model_params.get("type", "")).lower()
@@ -223,6 +237,9 @@ class DeepEval(DeepEvalBackend):
                 state_dict = select_checkpoint_head(state_dict, head)
                 self.input_param = state_dict["_extra_state"]["model_params"]
             model = get_model(self.input_param).to(DEVICE)
+            # parts derived from the training data (the MLUV channel table)
+            # are rebuilt from the state dict before the model is scripted
+            _rebuild_from_state_dict(model, state_dict)
             disable_jit = no_jit or _is_sezm_model_params(self.input_param)
             if not self.input_param.get("hessian_mode") and not disable_jit:
                 model = torch.jit.script(model)
@@ -676,6 +693,10 @@ class DeepEval(DeepEvalBackend):
                 out,
             )
         )
+
+    def get_model_output_def(self) -> ModelOutputDef:
+        """Output definition of the loaded model."""
+        return self.dp.model["Default"].model_output_def()
 
     def _get_request_defs(self, atomic: bool) -> list[OutputVariableDef]:
         """Get the requested output definitions.

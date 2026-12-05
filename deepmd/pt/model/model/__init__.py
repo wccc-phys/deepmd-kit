@@ -448,6 +448,10 @@ def get_standard_model(model_params: dict) -> BaseModel:
     elif fitting_net_type == "mlu":
         # MLU reuses PropertyModel; var_name="uparam" comes from MLUFitting.
         modelcls = PropertyModel
+    elif fitting_net_type == "mluv":
+        # MLUV reuses PropertyModel as well; var_name="uparam" comes from
+        # MLUVFitting, which additionally outputs the pair geometry helper.
+        modelcls = PropertyModel
     elif fitting_net_type == "population":
         modelcls = PopulationModel
     else:

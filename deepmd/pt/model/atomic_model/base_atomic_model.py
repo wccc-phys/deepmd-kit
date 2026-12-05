@@ -17,6 +17,7 @@ from deepmd.dpmodel.atomic_model import (
 )
 from deepmd.dpmodel.output_def import (
     FittingOutputDef,
+    OutputVariableCategory,
     OutputVariableDef,
 )
 from deepmd.dpmodel.utils.stat import (
@@ -157,7 +158,15 @@ class BaseAtomicModel(torch.nn.Module, BaseAtomicModel_):
     def init_out_stat(self) -> None:
         """Initialize the output bias."""
         ntypes = self.get_ntypes()
-        self.bias_keys: list[str] = list(self.fitting_output_def().keys())
+        # only OUT variables are fitted targets; helper outputs of the
+        # fitting (e.g. the mluv pair geometry) carry another category and
+        # never enter the output statistics
+        fit_def = self.fitting_output_def()
+        self.bias_keys: list[str] = [
+            kk
+            for kk in fit_def.keys()
+            if fit_def[kk].category == OutputVariableCategory.OUT.value
+        ]
         check_preset_out_bias(self.preset_out_bias, self.bias_keys)
         self.max_out_size = max(
             [self.atomic_output_def()[kk].size for kk in self.bias_keys]
@@ -368,6 +377,44 @@ class BaseAtomicModel(torch.nn.Module, BaseAtomicModel_):
             ]
         )
 
+    @torch.jit.ignore
+    def forward_common_atomic_cond(
+        self,
+        cond: "FittingParams",
+        extended_coord: torch.Tensor,
+        extended_atype: torch.Tensor,
+        nlist: torch.Tensor,
+        mapping: torch.Tensor | None = None,
+        fparam: torch.Tensor | None = None,
+        uparam: torch.Tensor | None = None,
+        aparam: torch.Tensor | None = None,
+        comm_dict: dict[str, torch.Tensor] | None = None,
+        charge_spin: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Registry form of :meth:`forward_common_atomic`.
+
+        Conditioning parameters missing from the explicit arguments are
+        taken from ``cond``; explicit arguments win.  The container is not
+        part of the scripted signature because TorchScript cannot type it.
+        """
+        fparam, uparam, aparam, charge_spin = cond.absorb(
+            fparam=fparam,
+            uparam=uparam,
+            aparam=aparam,
+            charge_spin=charge_spin,
+        )
+        return self.forward_common_atomic(
+            extended_coord,
+            extended_atype,
+            nlist,
+            mapping=mapping,
+            fparam=fparam,
+            uparam=uparam,
+            aparam=aparam,
+            comm_dict=comm_dict,
+            charge_spin=charge_spin,
+        )
+
     def forward_common_atomic(
         self,
         extended_coord: torch.Tensor,
@@ -379,14 +426,7 @@ class BaseAtomicModel(torch.nn.Module, BaseAtomicModel_):
         aparam: torch.Tensor | None = None,
         comm_dict: dict[str, torch.Tensor] | None = None,
         charge_spin: torch.Tensor | None = None,
-        cond: "FittingParams | None" = None,
     ) -> dict[str, torch.Tensor]:
-        # Registry container: fill any missing conditioning parameter
-        # from ``cond`` (explicit arguments win).
-        if cond is not None:
-            fparam = fparam if fparam is not None else cond.fparam
-            uparam = uparam if uparam is not None else cond.uparam
-            aparam = aparam if aparam is not None else cond.aparam
         """Common interface for atomic inference.
 
         This method accept extended coordinates, extended atom typs, neighbor list,

@@ -49,8 +49,13 @@ class NativeSpinEnergyModel(make_native_spin_model(EnergyModel)):
         do_atomic_virial: bool = False,
         charge_spin: jnp.ndarray | None = None,
         spin: jnp.ndarray | None = None,
+        uparam: jnp.ndarray | None = None,
     ) -> dict[str, jnp.ndarray]:
         """Evaluate extended coordinates with public force and magnetic keys."""
+        if uparam is not None:
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the JAX backend."
+            )
         result = self.call_common_lower(
             extended_coord,
             extended_atype,

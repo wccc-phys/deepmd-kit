@@ -29,12 +29,13 @@ void DeepMLUPT::translate_error(std::function<void()> f) {
 // ---------------------------------------------------------------------------
 // ctor / dtor
 // ---------------------------------------------------------------------------
-DeepMLUPT::DeepMLUPT() : inited(false) {}
+DeepMLUPT::DeepMLUPT() : inited(false), duparam_(1) {}
 
 DeepMLUPT::DeepMLUPT(const std::string& model,
                      const int& gpu_rank,
                      const std::string& file_content)
-    : inited(false) {
+    : inited(false),
+      duparam_(1) {
   try {
     translate_error([&] { init(model, gpu_rank, file_content); });
   } catch (...) {
@@ -94,6 +95,22 @@ void DeepMLUPT::init(const std::string& model,
   rcut = module.run_method("get_rcut").toDouble();
   ntypes = module.run_method("get_ntypes").toInt();
   dfparam = module.run_method("get_dim_fparam").toInt();
+  // Width of the uparam prediction per node: 1 for a legacy MLU model,
+  // 1 + nv for an MLUV model.  The model reports it when its exported
+  // interface carries a working query; anything else falls back to the
+  // one-column legacy layout.
+  if (module.find_method("get_dim_uparam")) {
+    try {
+      int dim = module.run_method("get_dim_uparam").toInt();
+      if (dim > 0) {
+        duparam_ = dim;
+      }
+    } catch (...) {
+      // The exported interface carries the query but cannot serve it
+      // (e.g. a legacy model whose fitting reports no uparam width);
+      // keep the one-column legacy layout.
+    }
+  }
 
   // var_name — MLU models always output "uparam"
   var_name = module.run_method("get_var_name").toStringRef();
@@ -137,7 +154,7 @@ void DeepMLUPT::get_type_map(std::string& type_map) {
 }
 bool DeepMLUPT::is_aparam_nall() const { return false; }
 bool DeepMLUPT::has_default_fparam() const { return false; }
-int DeepMLUPT::dim_uparam() const { return 0; }
+int DeepMLUPT::dim_uparam() const { return duparam_; }
 bool DeepMLUPT::has_default_uparam() const { return false; }
 const std::string& DeepMLUPT::get_var_name() const { return var_name; }
 int DeepMLUPT::get_task_dim() const { return task_dim_; }
@@ -167,7 +184,7 @@ void DeepMLUPT::compute(std::vector<VALUETYPE>& u_per_frame,
 
   // Select real atoms only, following DeepPotPT convention.  Ghost atoms are
   // handled by the LAMMPS communication layer; the model only needs to see
-  // real atoms for predicting a per-frame scalar.
+  // real atoms for predicting their parameters.
   std::vector<VALUETYPE> dcoord, aparam_;
   std::vector<int> datype, fwd_map, bkw_map;
   int nghost_real, nall_real, nloc_real;
@@ -211,7 +228,18 @@ void DeepMLUPT::compute(std::vector<VALUETYPE>& u_per_frame,
   firstneigh_tensor =
       createNlistTensor(nlist_data.jlist).to(torch::kInt64).to(device);
 
+  // Extended-to-local mapping for a model that reaches a neighbor's
+  // descriptor through its local atom (MLUV); mirrors DeepPotPT::compute.
   c10::optional<torch::Tensor> mapping_tensor;
+  if (lmp_list.mapping) {
+    std::vector<std::int64_t> mapping(nall_real);
+    for (size_t ii = 0; ii < static_cast<size_t>(nall_real); ii++) {
+      mapping[ii] = fwd_map[lmp_list.mapping[bkw_map[ii]]];
+    }
+    mapping_tensor =
+        torch::from_blob(mapping.data(), {1, nall_real}, int_options)
+            .to(device);
+  }
   c10::optional<torch::Tensor> uparam_tensor;  // None — uparam is output
   c10::optional<torch::Tensor> aparam_tensor;  // None
   bool do_atomic_virial = false;

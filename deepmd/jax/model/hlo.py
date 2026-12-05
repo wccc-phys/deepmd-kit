@@ -116,6 +116,10 @@ class HLO(BaseModel):
         self.type_map = type_map
         self.rcut = rcut
         self.dim_fparam = dim_fparam
+        if dim_uparam > 0:
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the JAX backend."
+            )
         self.dim_uparam = dim_uparam
         self.dim_aparam = dim_aparam
         self.sel_type = sel_type
@@ -155,17 +159,12 @@ class HLO(BaseModel):
             PairExcludeMask(len(type_map), [tuple(p) for p in pet]) if pet else None
         )
 
-        self.uparam_mode = uparam_mode
-        self._has_default_uparam = has_default_uparam
-        self.default_uparam = default_uparam
-
     def __call__(
         self,
         coord: jnp.ndarray,
         atype: jnp.ndarray,
         box: jnp.ndarray | None = None,
         fparam: jnp.ndarray | None = None,
-        uparam: jnp.ndarray | None = None,
         aparam: jnp.ndarray | None = None,
         do_atomic_virial: bool = False,
         spin: jnp.ndarray | None = None,
@@ -184,8 +183,6 @@ class HLO(BaseModel):
             The simulation box. shape: nf x 9
         fparam
             frame parameter. nf x ndf
-        uparam
-            DFT+U parameter. nf x ndu
         aparam
             atomic parameter. nf x nloc x nda
         do_atomic_virial
@@ -203,7 +200,6 @@ class HLO(BaseModel):
             atype,
             box,
             fparam,
-            uparam,
             aparam,
             do_atomic_virial,
             spin=spin,
@@ -216,7 +212,6 @@ class HLO(BaseModel):
         atype: jnp.ndarray,
         box: jnp.ndarray | None = None,
         fparam: jnp.ndarray | None = None,
-        uparam: jnp.ndarray | None = None,
         aparam: jnp.ndarray | None = None,
         do_atomic_virial: bool = False,
         spin: jnp.ndarray | None = None,
@@ -235,8 +230,6 @@ class HLO(BaseModel):
             The simulation box. shape: nf x 9
         fparam
             frame parameter. nf x ndf
-        uparam
-            DFT+U parameter. nf x ndu
         aparam
             atomic parameter. nf x nloc x nda
         do_atomic_virial
@@ -263,7 +256,6 @@ class HLO(BaseModel):
             atype=atype,
             box=box,
             fparam=fparam,
-            uparam=uparam,
             aparam=aparam,
             do_atomic_virial=do_atomic_virial,
             charge_spin=charge_spin,
@@ -312,12 +304,16 @@ class HLO(BaseModel):
         nlist: jnp.ndarray,
         mapping: jnp.ndarray | None = None,
         fparam: jnp.ndarray | None = None,
-        uparam: jnp.ndarray | None = None,
         aparam: jnp.ndarray | None = None,
         do_atomic_virial: bool = False,
         charge_spin: jnp.ndarray | None = None,
         spin: jnp.ndarray | None = None,
+        uparam: jnp.ndarray | None = None,
     ) -> dict[str, jnp.ndarray]:
+        if uparam is not None:
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the JAX backend."
+            )
         extended_coord = jnp.asarray(extended_coord, dtype=jnp.float64)
         extended_atype = jnp.asarray(extended_atype, dtype=jnp.int32)
         nlist = jnp.asarray(nlist, dtype=jnp.int64)
@@ -331,7 +327,6 @@ class HLO(BaseModel):
         else:
             mapping = jnp.asarray(mapping, dtype=jnp.int64)
         fparam = jnp.asarray(fparam, dtype=jnp.float64) if fparam is not None else None
-        uparam = jnp.asarray(uparam, dtype=jnp.float64) if uparam is not None else None
         aparam = jnp.asarray(aparam, dtype=jnp.float64) if aparam is not None else None
         if extended_coord.shape[1] > nlist.shape[1]:
             if do_atomic_virial:
@@ -349,7 +344,6 @@ class HLO(BaseModel):
             nlist,
             mapping,
             fparam,
-            uparam,
             aparam,
         )
         if self._is_spin or self._dim_chg_spin:
@@ -410,10 +404,6 @@ class HLO(BaseModel):
     def get_dim_uparam(self) -> int:
         """Get the number (dimension) of DFT+U parameters of this atomic model."""
         return self.dim_uparam
-
-    def get_uparam_mode(self) -> str:
-        """Get the mode (frame or atomic) of the DFT+U parameters."""
-        return self.uparam_mode
 
     def get_dim_aparam(self) -> int:
         """Get the number (dimension) of atomic parameters of this atomic model."""
@@ -566,11 +556,3 @@ class HLO(BaseModel):
     def get_default_fparam(self) -> list[float] | None:
         """Get the default frame parameters."""
         return self.default_fparam
-
-    def has_default_uparam(self) -> bool:
-        """Check whether the model has default DFT+U parameters."""
-        return self._has_default_uparam
-
-    def get_default_uparam(self) -> list[float] | None:
-        """Get the default DFT+U parameters."""
-        return self.default_uparam

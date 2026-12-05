@@ -63,7 +63,36 @@ def _get_standard_model_components(
     return descriptor, fitting, fitting_net["type"]
 
 
+def reject_uparam(model_params: dict) -> None:
+    """Reject DFT+U ``uparam`` settings, unsupported by the Paddle backend.
+
+    Raises
+    ------
+    NotImplementedError
+        If any (single- or multi-task) model config carries a ``default_uparam``
+        or a positive ``numb_uparam`` in its fitting net, or selects the
+        ``mlu`` / ``mluv`` fitting type.
+    """
+    if "model_dict" in model_params:
+        fitting_nets = [
+            (sub.get("fitting_net", {}) or {})
+            for sub in model_params["model_dict"].values()
+        ]
+    else:
+        fitting_nets = [model_params.get("fitting_net", {}) or {}]
+    for fitting_net in fitting_nets:
+        if (
+            fitting_net.get("default_uparam") is not None
+            or int(fitting_net.get("numb_uparam", 0) or 0) > 0
+            or str(fitting_net.get("type", "ener")).lower() in ("mlu", "mluv")
+        ):
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the Paddle backend."
+            )
+
+
 def get_standard_model(model_params: dict) -> BaseModel:
+    reject_uparam(model_params)
     if model_params.get("long_range") is not None:
         raise NotImplementedError(
             "long-range modules (`long_range`) are supported by the pt_expt "
@@ -96,6 +125,7 @@ def get_standard_model(model_params: dict) -> BaseModel:
 
 
 def get_model(model_params: dict) -> BaseModel:
+    reject_uparam(model_params)
     model_type = model_params.get("type", "standard")
     if model_type == "standard":
         return get_standard_model(model_params)

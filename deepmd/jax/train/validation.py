@@ -188,10 +188,6 @@ class JAXFullValidator(FullValidatorBase):
             if self.model.get_dim_fparam() > 0
             and bool(test_data.get("find_fparam", 0.0))
             else None,
-            uparam=test_data["uparam"]
-            if self.model.get_dim_uparam() > 0
-            and bool(test_data.get("find_uparam", 0.0))
-            else None,
             aparam=test_data["aparam"] if self.model.get_dim_aparam() > 0 else None,
             spin=test_data.get("spin"),
             charge_spin=test_data.get("charge_spin"),
@@ -214,7 +210,6 @@ class JAXFullValidator(FullValidatorBase):
         atom_types: np.ndarray,
         box: np.ndarray | None,
         fparam: np.ndarray | None,
-        uparam: np.ndarray | None,
         aparam: np.ndarray | None,
         spin: np.ndarray | None = None,
         charge_spin: np.ndarray | None = None,
@@ -229,7 +224,6 @@ class JAXFullValidator(FullValidatorBase):
             atom_types_batch: np.ndarray,
             box_batch: np.ndarray | None,
             fparam_batch: np.ndarray | None,
-            uparam_batch: np.ndarray | None,
             aparam_batch: np.ndarray | None,
             spin_batch: np.ndarray | None,
             charge_spin_batch: np.ndarray | None,
@@ -245,7 +239,6 @@ class JAXFullValidator(FullValidatorBase):
                         "coord": coord_batch,
                         "box": box_batch,
                         "fparam": fparam_batch,
-                        "uparam": uparam_batch,
                         "aparam": aparam_batch,
                         "spin": spin_batch,
                         "charge_spin": charge_spin_batch,
@@ -277,7 +270,6 @@ class JAXFullValidator(FullValidatorBase):
                     atom_types_batch,
                     box_batch,
                     fparam_batch,
-                    uparam_batch,
                     aparam_batch,
                     spin_batch,
                     charge_spin_batch,
@@ -302,7 +294,6 @@ class JAXFullValidator(FullValidatorBase):
             atom_types,
             box,
             fparam,
-            uparam,
             aparam,
             spin,
             charge_spin,
@@ -314,7 +305,6 @@ class JAXFullValidator(FullValidatorBase):
         atom_types_batch: np.ndarray,
         box_batch: np.ndarray | None,
         fparam_batch: np.ndarray | None,
-        uparam_batch: np.ndarray | None,
         aparam_batch: np.ndarray | None,
         spin_batch: np.ndarray | None,
         charge_spin_batch: np.ndarray | None,
@@ -325,7 +315,7 @@ class JAXFullValidator(FullValidatorBase):
             prepare_input,
         )
 
-        extended_coord, extended_atype, nlist, mapping, fp, up, ap = prepare_input(
+        extended_coord, extended_atype, nlist, mapping, fp, ap = prepare_input(
             rcut=self.model.get_rcut(),
             sel=self.model.get_sel(),
             coord=jnp.asarray(coord_batch.reshape(-1, natoms * 3)),
@@ -336,11 +326,6 @@ class JAXFullValidator(FullValidatorBase):
             fparam=(
                 jnp.asarray(fparam_batch.reshape(-1, self.model.get_dim_fparam()))
                 if fparam_batch is not None
-                else None
-            ),
-            uparam=(
-                jnp.asarray(uparam_batch.reshape(-1, self.model.get_dim_uparam()))
-                if uparam_batch is not None
                 else None
             ),
             aparam=(
@@ -360,7 +345,6 @@ class JAXFullValidator(FullValidatorBase):
                 "nlist": nlist,
                 "mapping": mapping,
                 "fp": fp,
-                "up": up,
                 "ap": ap,
                 "spin": jnp.asarray(spin_batch) if spin_batch is not None else None,
                 "charge_spin": jnp.asarray(charge_spin_batch)

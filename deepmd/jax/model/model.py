@@ -57,6 +57,7 @@ get_zbl_model = _model_factory.get_zbl_model
 
 def get_standard_model(data: dict) -> BaseModel:
     """Construct a learned model whose analytical terms are already expanded."""
+    reject_uparam(data)
     if str(data.get("bridging_method", "none")).lower() not in ("none", ""):
         raise ValueError(
             "Analytical bridging requires get_model() or an explicit linear_ener "
@@ -188,8 +189,36 @@ def get_linear_model(data: dict) -> BaseModel:
     return LinearEnergyModel(atomic_model_=atomic_model)
 
 
+def reject_uparam(data: dict) -> None:
+    """Reject DFT+U ``uparam`` settings, unsupported by the JAX backend.
+
+    Raises
+    ------
+    NotImplementedError
+        If any (single- or multi-task) model config carries a ``default_uparam``
+        or a positive ``numb_uparam`` in its fitting net, or selects the
+        ``mlu`` / ``mluv`` fitting type.
+    """
+    if "model_dict" in data:
+        fitting_nets = [
+            (sub.get("fitting_net", {}) or {}) for sub in data["model_dict"].values()
+        ]
+    else:
+        fitting_nets = [data.get("fitting_net", {}) or {}]
+    for fitting_net in fitting_nets:
+        if (
+            fitting_net.get("default_uparam") is not None
+            or int(fitting_net.get("numb_uparam", 0) or 0) > 0
+            or str(fitting_net.get("type", "ener")).lower() in ("mlu", "mluv")
+        ):
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the JAX backend."
+            )
+
+
 def get_model(data: dict) -> BaseModel:
     """Construct a JAX model, resolving analytical bridging compositions."""
+    reject_uparam(data)
     if data.get("fitting_net", {}).get("type") == "property" and str(
         data.get("bridging_method", "none")
     ).lower() not in ("none", ""):

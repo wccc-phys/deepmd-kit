@@ -145,6 +145,11 @@ class JAXTrainEntrypoint(AbstractTrainEntrypoint):
     ) -> None:
         """Validate currently unsupported JAX train features."""
         validate_task_sampling_backend(config.get("training", {}), "jax")
+        from deepmd.jax.model.model import (
+            reject_uparam,
+        )
+
+        reject_uparam(config.get("model", {}))
         if options.init_frz_model:
             raise NotImplementedError(
                 "JAX training does not support init_frz_model yet"

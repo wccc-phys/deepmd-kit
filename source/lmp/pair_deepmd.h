@@ -65,6 +65,19 @@ class PairDeepMD : public PairDeepBaseModel {
 
 #if DEEPMD_HAS_MLU_MODEL
   deepmd_compat::DeepMLU mlu_model;
+  /**
+   * @brief Evaluate the mlu_model on the current atoms and derive the uparam
+   * handed to the energy model.
+   *
+   * Shared by the host pair style and the Kokkos one.  The atoms (coordinates,
+   * types and tags) must be up to date on the host.
+   *
+   * @param mlu_lmp_list Full neighbor list of the local atoms, carrying the
+   *                    extended-to-local mapping when there is one.
+   * @param ago Number of steps since the neighbor list was built.
+   */
+  void compute_mlu_model(const deepmd_compat::InputNlist& mlu_lmp_list,
+                         const int ago);
 #endif
 
   // The model carries a long-range module, which reads the cell of a

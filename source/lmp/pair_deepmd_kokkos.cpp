@@ -665,6 +665,44 @@ void PairDeepMDKokkos<DeviceType>::compute(int eflag, int vflag) {
       error->one(FLERR, e.what());
     }
   };
+  if (do_mlu_model) {
+#if DEEPMD_HAS_MLU_MODEL
+    // The mlu_model is evaluated on the host, from host copies of the device
+    // atom data and of the device full neighbor list; the uparam it predicts
+    // is handed to the energy model below.
+    atomKK->sync(Host, X_MASK | TYPE_MASK);
+    auto* mlu_k_list = static_cast<NeighListKokkos<DeviceType>*>(list);
+    auto mlu_h_ilist = Kokkos::create_mirror_view_and_copy(
+        Kokkos::HostSpace(), mlu_k_list->d_ilist);
+    auto mlu_h_numneigh = Kokkos::create_mirror_view_and_copy(
+        Kokkos::HostSpace(), mlu_k_list->d_numneigh);
+    auto mlu_h_neighbors = Kokkos::create_mirror_view_and_copy(
+        Kokkos::HostSpace(), mlu_k_list->d_neighbors);
+    std::vector<int*> mlu_firstneigh(mlu_h_ilist.extent(0));
+    for (size_t ii = 0; ii < mlu_h_ilist.extent(0); ++ii) {
+      mlu_firstneigh[ii] = const_cast<int*>(&mlu_h_neighbors(ii, 0));
+    }
+    deepmd_compat::InputNlist mlu_lmp_list(
+        static_cast<int>(mlu_h_ilist.extent(0)),
+        const_cast<int*>(mlu_h_ilist.data()),
+        const_cast<int*>(mlu_h_numneigh.data()), mlu_firstneigh.data());
+    compute_mlu_model(mlu_lmp_list, neighbor->ago);
+#else
+    error->all(FLERR, "mlu_model requires the C++ API (DP_USE_CXX_API)");
+#endif
+  }
+  // The `uparam` setting of the pair_style line is read by the device edge
+  // path from the model, exactly as the standalone pair stores it before a
+  // compute; hand it over before use.  The per-atom sources have no device
+  // path.
+  if (do_compute_uparam || do_fix_uparam) {
+    error->all(FLERR,
+               "pair style deepmd/kk takes uparam as a uniform setting only; "
+               "uparam_from_compute and uparam_from_fix need pair style deepmd");
+  }
+  if (dim_uparam > 0 && !uparam.empty()) {
+    deep_pot.set_uparam(uparam);
+  }
   evaluate(deep_pot, cvflag_atom ? d_atom_virial.data() : nullptr);
 
   // === Scatter the model-node forces onto their atoms ===

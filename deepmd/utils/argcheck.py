@@ -3805,6 +3805,131 @@ def fitting_mlu() -> list[Argument]:
     ]
 
 
+@fitting_args_plugin.register("mluv", doc=doc_only_pt_supported)
+def fitting_mluv() -> list[Argument]:
+    """Arguments for the MLUV (Hubbard U and V) fitting net.
+
+    MLUV predicts the on-site Hubbard U (the ``mlu`` head) and one
+    intersite Hubbard V per neighbor-list slot.  The channels, ``nv`` and
+    the statistics are read from the term tables of the training data; no
+    key declares them.
+    """
+    doc_numb_fparam = "The dimension of the frame parameter (typically 1 for temperature). If set to >0, file `fparam.npy` should be included to provide the input fparams."
+    doc_numb_aparam = "The dimension of the atomic parameter. If set to >0, file `aparam.npy` should be included to provide the input aparams."
+    doc_default_fparam = "The default frame parameter. If set, when `fparam.npy` files are not included in the data system, this value will be used as the default value for the frame parameter in the fitting net."
+    doc_dim_case_embd = "The dimension of the case embedding embedding. When training or fine-tuning a multitask model with case embedding embeddings, this number should be set to the number of model branches."
+    doc_neuron = "The number of neurons in each hidden layer of the fitting net. When two hidden layers are of the same size, a skip connection is built"
+    doc_v_neuron = "The number of neurons in each hidden layer of the intersite Hubbard V pair network. When two hidden layers are of the same size, a skip connection is built"
+    doc_v_activation = (
+        "The activation function of the intersite Hubbard V pair network."
+    )
+    doc_v_dim_embd = "The dimension of the channel embedding fed to the intersite Hubbard V pair network."
+    doc_v_dim_proj = (
+        "Width of the projected descriptor feature fed to the intersite Hubbard "
+        "V pair network. The pair network sees the projected descriptors of the "
+        "two ends instead of the full embedding, so its input does not scale "
+        "with the embedding width."
+    )
+    doc_activation_function = f'The activation function in the fitting net. Supported activation functions are {list_to_doc(ACTIVATION_FN_DICT.keys())} Note that "gelu" denotes the custom operator version, and "gelu_tf" denotes the TF standard version. If you set "None" or "none" here, no activation function will be used.'
+    doc_resnet_dt = 'Whether to use a "Timestep" in the skip connection'
+    doc_precision = f"The precision of the fitting net parameters, supported options are {list_to_doc(PRECISION_DICT.keys())} Default follows the interface precision."
+    doc_seed = "Random seed for parameter initialization of the fitting net"
+    doc_task_dim = (
+        "The dimension of outputs of fitting net (always 1 for MLUV, the Hubbard U)."
+    )
+    doc_intensive = "MLUV is atomic mode only; `intensive` is forced to `False`."
+    doc_distinguish_types = (
+        "Whether to distinguish atom types when computing output statistics."
+    )
+    doc_trainable = "Whether the parameters in the fitting net are trainable."
+    return [
+        Argument("numb_fparam", int, optional=True, default=1, doc=doc_numb_fparam),
+        Argument("numb_aparam", int, optional=True, default=0, doc=doc_numb_aparam),
+        Argument(
+            "default_fparam",
+            list[float],
+            optional=True,
+            default=None,
+            doc=doc_only_pt_supported + doc_default_fparam,
+        ),
+        Argument(
+            "dim_case_embd",
+            int,
+            optional=True,
+            default=0,
+            doc=doc_only_pt_supported + doc_dim_case_embd,
+        ),
+        Argument(
+            "neuron",
+            list[int],
+            optional=True,
+            default=[120, 120, 120],
+            alias=["n_neuron"],
+            doc=doc_neuron,
+        ),
+        Argument(
+            "v_neuron",
+            list[int],
+            optional=True,
+            default=[64, 64],
+            doc=doc_only_pt_supported + doc_v_neuron,
+        ),
+        Argument(
+            "v_activation",
+            str,
+            optional=True,
+            default="tanh",
+            doc=doc_only_pt_supported + doc_v_activation,
+        ),
+        Argument(
+            "v_dim_embd",
+            int,
+            optional=True,
+            default=8,
+            doc=doc_only_pt_supported + doc_v_dim_embd,
+        ),
+        Argument(
+            "v_dim_proj",
+            int,
+            optional=True,
+            default=64,
+            doc=doc_only_pt_supported + doc_v_dim_proj,
+        ),
+        Argument(
+            "activation_function",
+            str,
+            optional=True,
+            default="tanh",
+            doc=doc_activation_function,
+        ),
+        Argument("resnet_dt", bool, optional=True, default=True, doc=doc_resnet_dt),
+        Argument("precision", str, optional=True, default="default", doc=doc_precision),
+        Argument("seed", [int, None], optional=True, doc=doc_seed),
+        Argument("task_dim", int, optional=True, default=1, doc=doc_task_dim),
+        Argument(
+            "intensive",
+            bool,
+            optional=True,
+            default=False,
+            doc=doc_intensive,
+        ),
+        Argument(
+            "distinguish_types",
+            bool,
+            optional=True,
+            default=True,
+            doc=doc_distinguish_types,
+        ),
+        Argument(
+            "trainable",
+            [list[bool], bool],
+            optional=True,
+            default=True,
+            doc=doc_trainable,
+        ),
+    ]
+
+
 @fitting_args_plugin.register(
     "polar", doc=supported_backends("tf", "pt", "pt_expt", "tf2") + doc_polar
 )
@@ -6531,6 +6656,44 @@ def loss_mlu() -> list[Argument]:
     The loss compares the model's predicted ``uparam`` against the dataset
     label. ``intensive`` and ``task_dim`` are pulled from the model and need
     not be specified here.
+    """
+    doc_loss_func = (
+        "The loss function to minimize, such as 'mae','smooth_mae','mse','rmse','mape'."
+    )
+    doc_metric = "The metric for display. This list can include 'smooth_mae', 'mae', 'mse' and 'rmse'."
+    doc_beta = "The 'beta' parameter in 'smooth_mae' loss."
+    return [
+        Argument(
+            "loss_func",
+            str,
+            optional=True,
+            default="smooth_mae",
+            doc=doc_loss_func,
+        ),
+        Argument(
+            "metric",
+            list,
+            optional=True,
+            default=["mae"],
+            doc=doc_metric,
+        ),
+        Argument(
+            "beta",
+            [float, int],
+            optional=True,
+            default=1.00,
+            doc=doc_beta,
+        ),
+    ]
+
+
+@loss_args_plugin.register("mluv")
+def loss_mluv() -> list[Argument]:
+    """Arguments for the MLUV (Hubbard U and V) loss.
+
+    The U and the V part share the loss function; the U part runs on the
+    atoms with a U label and the V part on the slots where both ends carry
+    a channel. ``nmax`` is read from the training data.
     """
     doc_loss_func = (
         "The loss function to minimize, such as 'mae','smooth_mae','mse','rmse','mape'."

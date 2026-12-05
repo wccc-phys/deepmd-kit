@@ -788,6 +788,16 @@ class DeepEval(ABC):
             return super().__new__(deep_eval.model_type)
         return super().__new__(cls)
 
+    def get_model_output_def(self) -> ModelOutputDef:
+        """Output definition of the loaded model.
+
+        Backends that can report it override this method; the property
+        wrapper uses it to learn the width of an atomic output, which can be
+        larger than the task dimension (an ``mluv`` model predicts one U and
+        one V per neighbor-list slot for every atom).
+        """
+        raise NotImplementedError
+
     def __init__(
         self,
         model_file: str,

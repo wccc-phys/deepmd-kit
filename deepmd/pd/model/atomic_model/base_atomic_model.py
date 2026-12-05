@@ -171,14 +171,6 @@ class BaseAtomicModel(paddle.nn.Layer, BaseAtomicModel_):
         """Check if the model has default frame parameters."""
         return False
 
-    def has_default_uparam(self) -> bool:
-        """Check if the model has default uparam."""
-        return False
-
-    def get_default_uparam(self) -> paddle.Tensor | None:
-        """Get the default uparam tensor."""
-        return None
-
     def reinit_atom_exclude(
         self,
         exclude_types: list[int] | None = None,

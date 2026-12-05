@@ -391,11 +391,6 @@ class DPTrainer(AbstractTrainer):
             if self.multi_task
             else self.models[DEFAULT_TASK_KEY].get_dim_fparam()
         )
-        self.numb_uparam = (
-            {key: model.get_dim_uparam() for key, model in self.models.items()}
-            if self.multi_task
-            else self.models[DEFAULT_TASK_KEY].get_dim_uparam()
-        )
 
         self.frz_model = None
         self.ckpt_meta = None
@@ -1531,14 +1526,13 @@ class DPTrainer(AbstractTrainer):
                 "Per-device JAX batches require a model with sparse graph training, such as DPA4."
             )
         jax_data = convert_numpy_data_to_jax_data(normalize_batch(batches[0]))
-        extended_coord, extended_atype, nlist, mapping, fp, up, ap = prepare_input(
+        extended_coord, extended_atype, nlist, mapping, fp, ap = prepare_input(
             rcut=model.get_rcut(),
             sel=model.get_sel(),
             coord=jax_data["coord"],
             atype=jax_data["atype"],
             box=jax_data.get("box") if jax_data.get("find_box", True) else None,
             fparam=jax_data.get("fparam"),
-            uparam=jax_data.get("uparam"),
             aparam=jax_data.get("aparam"),
             pair_excl=model.atomic_model.pair_excl,
         )
@@ -1548,7 +1542,6 @@ class DPTrainer(AbstractTrainer):
             "nlist": nlist,
             "mapping": mapping,
             "fp": fp,
-            "up": up,
             "ap": ap,
             "spin": jax_data.get("spin"),
             "charge_spin": jax_data.get("charge_spin"),
@@ -1822,7 +1815,6 @@ def _evaluate_model_dict(
     nlist: jnp.ndarray,
     mapping: jnp.ndarray | None,
     fp: jnp.ndarray | None,
-    up: jnp.ndarray | None,
     ap: jnp.ndarray | None,
     *,
     spin: jnp.ndarray | None = None,
@@ -1844,7 +1836,6 @@ def _evaluate_model_dict(
         nlist,
         mapping,
         fp,
-        up,
         ap,
         **model_kwargs,
     )
@@ -1871,23 +1862,6 @@ def get_additional_data_requirement(model: BaseModel) -> list[DataRequirementIte
                 atomic=False,
                 must=not has_default,
                 default=np.asarray(model.get_default_fparam()) if has_default else 0.0,
-                source_policy="default" if has_default else "tracked",
-            )
-        )
-    if model.get_dim_uparam() > 0:
-        has_default = model.has_default_uparam()
-        uparam_mode = (
-            model.get_uparam_mode()
-            if callable(getattr(model, "get_uparam_mode", None))
-            else "frame"
-        )
-        requirements.append(
-            DataRequirementItem(
-                "uparam",
-                model.get_dim_uparam(),
-                atomic=uparam_mode == "atomic",
-                must=not has_default,
-                default=np.asarray(model.get_default_uparam()) if has_default else 0.0,
                 source_policy="default" if has_default else "tracked",
             )
         )
@@ -1995,7 +1969,6 @@ def prepare_input(
     atype: np.ndarray,
     box: np.ndarray | None = None,
     fparam: np.ndarray | None = None,
-    uparam: np.ndarray | None = None,
     aparam: np.ndarray | None = None,
     pair_excl: "PairExcludeMask | None" = None,
 ) -> tuple[
@@ -2009,8 +1982,8 @@ def prepare_input(
 ]:
     """Build extended coordinates and neighbor lists for a training batch."""
     nframes, nloc = atype.shape[:2]
-    cc, bb, fp, up, ap = coord, box, fparam, uparam, aparam
-    del coord, box, fparam, uparam, aparam
+    cc, bb, fp, ap = coord, box, fparam, aparam
+    del coord, box, fparam, aparam
     if bb is not None:
         coord_normalized = normalize_coord(
             cc.reshape(nframes, nloc, 3),
@@ -2035,7 +2008,7 @@ def prepare_input(
         pair_excl=pair_excl,
     )
     extended_coord = extended_coord.reshape(nframes, -1, 3)
-    return extended_coord, extended_atype, nlist, mapping, fp, up, ap
+    return extended_coord, extended_atype, nlist, mapping, fp, ap
 
 
 def convert_numpy_data_to_jax_data(

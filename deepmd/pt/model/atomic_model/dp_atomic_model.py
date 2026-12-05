@@ -292,6 +292,12 @@ class DPAtomicModel(BaseAtomicModel):
             )
             fit_ret["descriptor"] = descriptor
             return fit_ret
+        # Fittings that declare the capability (mluv) additionally receive
+        # the neighbor list, the extended coordinates and the mapping, which
+        # ordinary fittings never see. The flag and the setter exist on every
+        # fitting (no-op stub), so the chain stays scriptable for all types.
+        if self.fitting_net.requires_pair_geometry:
+            self.fitting_net.set_pair_geometry(nlist, extended_coord, mapping)
         fit_ret = self.fitting_net(
             descriptor,
             atype,

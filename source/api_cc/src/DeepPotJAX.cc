@@ -707,13 +707,16 @@ void deepmd::DeepPotJAX::init(const std::string& model,
         get_scalar<int64_t>(ctx, "get_dim_fparam", func_vector, device, status);
     daparam =
         get_scalar<int64_t>(ctx, "get_dim_aparam", func_vector, device, status);
-    duparam =
-        get_scalar<int64_t>(ctx, "get_dim_uparam", func_vector, device, status);
-    if (duparam > 0) {
-      throw deepmd::deepmd_exception(
-          "uparam (DFT+U) is not supported by the JAX backend");
+    try {
+      const int buffer_duparam = get_scalar<int64_t>(
+          ctx, "get_dim_uparam", func_vector, device, status);
+      if (buffer_duparam > 0) {
+        throw deepmd::deepmd_exception(
+            "uparam (DFT+U) is not supported by the JAX backend");
+      }
+    } catch (tf_function_not_found& e) {
+      // model metadata carries no get_dim_uparam function: no uparam input
     }
-    duparam = 0;
     try {
       dchgspin = get_scalar<int64_t>(ctx, "get_dim_chg_spin", func_vector,
                                      device, status);
@@ -896,7 +899,6 @@ void deepmd::DeepPotJAX::compute(std::vector<ENERGYTYPE>& ener,
   std::vector<double> aparam_double(aparam.begin(), aparam.end());
   std::vector<double> charge_spin_double =
       make_charge_spin_input(charge_spin, dchgspin, nframes, default_chg_spin_);
-  std::vector<double> uparam_double(uparam.begin(), uparam.end());
 
   TFE_Op* op;
   if (atomic) {
@@ -906,8 +908,7 @@ void deepmd::DeepPotJAX::compute(std::vector<ENERGYTYPE>& ener,
     op = get_func_op(ctx, "call_without_atomic_virial", func_vector, device,
                      status);
   }
-  const size_t num_inputs = 5 + (duparam > 0 ? 1 : 0) +
-                             (dchgspin > 0 ? 1 : 0);
+  const size_t num_inputs = 5 + (dchgspin > 0 ? 1 : 0);
   std::vector<TFE_TensorHandle*> input_list(num_inputs);
   std::vector<TF_Tensor*> data_tensor(num_inputs);
   // coord
@@ -931,21 +932,14 @@ void deepmd::DeepPotJAX::compute(std::vector<ENERGYTYPE>& ener,
   std::vector<int64_t> fparam_shape = {nframes, dfparam};
   input_list[3] =
       add_input(op, fparam_double, fparam_shape, data_tensor[3], status);
-  // uparam
-  if (duparam > 0) {
-    std::vector<int64_t> uparam_shape = {
-        1, static_cast<std::int64_t>(uparam_double.size())};
-    input_list[4] =
-        add_input(op, uparam_double, uparam_shape, data_tensor[4], status);
-  }
   // aparam
   std::vector<int64_t> aparam_shape = {nframes, nloc_real, daparam};
-  input_list[5] =
-      add_input(op, aparam_double, aparam_shape, data_tensor[5], status);
+  input_list[4] =
+      add_input(op, aparam_double, aparam_shape, data_tensor[4], status);
   if (dchgspin > 0) {
     std::vector<int64_t> charge_spin_shape = {nframes, dchgspin};
-    input_list[6] = add_input(op, charge_spin_double, charge_spin_shape,
-                              data_tensor[6], status);
+    input_list[5] = add_input(op, charge_spin_double, charge_spin_shape,
+                              data_tensor[5], status);
   }
   // execute the function
   int nretvals = 6;
@@ -1071,7 +1065,6 @@ void deepmd::DeepPotJAX::compute(std::vector<ENERGYTYPE>& ener,
   std::vector<double> aparam_double(aparam.begin(), aparam.end());
   std::vector<double> charge_spin_double =
       make_charge_spin_input(charge_spin, dchgspin, nframes, default_chg_spin_);
-  std::vector<double> uparam_double(uparam.begin(), uparam.end());
 
   int nall_model = nall_real;
   if (uses_xla_compilation_) {
@@ -1097,8 +1090,7 @@ void deepmd::DeepPotJAX::compute(std::vector<ENERGYTYPE>& ener,
     op = get_func_op(ctx, "call_lower_without_atomic_virial", func_vector,
                      device, status);
   }
-  const size_t num_inputs = 6 + (duparam > 0 ? 1 : 0) +
-                             (dchgspin > 0 ? 1 : 0);
+  const size_t num_inputs = 6 + (dchgspin > 0 ? 1 : 0);
   std::vector<TFE_TensorHandle*> input_list(num_inputs);
   std::vector<TF_Tensor*> data_tensor(num_inputs);
   // coord
@@ -1162,21 +1154,14 @@ void deepmd::DeepPotJAX::compute(std::vector<ENERGYTYPE>& ener,
   std::vector<int64_t> fparam_shape = {nframes, dfparam};
   input_list[4] =
       add_input(op, fparam_double, fparam_shape, data_tensor[4], status);
-  // uparam
-  if (duparam > 0) {
-    std::vector<int64_t> uparam_shape = {
-        1, static_cast<std::int64_t>(uparam_double.size())};
-    input_list[5] =
-        add_input(op, uparam_double, uparam_shape, data_tensor[5], status);
-  }
   // aparam
   std::vector<int64_t> aparam_shape = {nframes, nloc_real, daparam};
-  input_list[6] =
-      add_input(op, aparam_double, aparam_shape, data_tensor[6], status);
+  input_list[5] =
+      add_input(op, aparam_double, aparam_shape, data_tensor[5], status);
   if (dchgspin > 0) {
     std::vector<int64_t> charge_spin_shape = {nframes, dchgspin};
-    input_list[7] = add_input(op, charge_spin_double, charge_spin_shape,
-                              data_tensor[7], status);
+    input_list[6] = add_input(op, charge_spin_double, charge_spin_shape,
+                              data_tensor[6], status);
   }
   // execute the function
   int nretvals = 6;

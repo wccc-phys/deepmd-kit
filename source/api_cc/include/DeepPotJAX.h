@@ -138,8 +138,8 @@ class DeepPotJAX : public DeepPotBackend {
     has_default_chg_spin_ = true;
   };
 
-  int dim_uparam() const { return duparam; };
-  bool has_default_uparam() const { return false; };
+  int dim_uparam() const override { return 0; };
+  bool has_default_uparam() const override { return false; };
 
   // forward to template class
   void computew(std::vector<double>& ener,
@@ -298,7 +298,6 @@ class DeepPotJAX : public DeepPotBackend {
   int ntypes;
   // the dimension of the frame parameter
   int dfparam;
-  int duparam{0};
   // the dimension of the atomic parameter
   int daparam;
   // the dimension of charge/spin condition inputs

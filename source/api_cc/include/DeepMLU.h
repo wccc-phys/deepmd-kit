@@ -13,9 +13,12 @@ namespace deepmd {
  * @brief DeepMLU backend interface.
  *
  * DeepMLU runs an MLU (Machine-Learning Hubbard U) model to predict the
- * per-frame Hubbard U value from coordinates, atom types, and frame
- * parameters (typically temperature). The predicted U is fed as ``uparam``
- * to the main DP+U potential.
+ * Hubbard parameters from coordinates, atom types, and frame parameters
+ * (typically temperature). An intensive model predicts dim_uparam scalars
+ * per frame; a non-intensive one predicts the row-major (nlocal,
+ * dim_uparam) per-atom values (an MLUV model: one U followed by
+ * dim_uparam - 1 V entries per atom). The prediction is fed as ``uparam``
+ * to the main DP+U(+V) potential.
  **/
 class DeepMLUBackend : public DeepBaseModelBackend {
  public:
@@ -27,8 +30,10 @@ class DeepMLUBackend : public DeepBaseModelBackend {
                     const std::string& file_content = "") = 0;
 
   /**
-   * @brief Evaluate the per-frame U value.
-   * @param[out] u_per_frame The predicted U, one scalar per frame.
+   * @brief Evaluate the predicted parameters.
+   * @param[out] u_per_frame The predicted parameters: dim_uparam scalars
+   *per frame for an intensive model, or the row-major (nlocal,
+   *dim_uparam) per-atom values for a non-intensive one.
    * @param[in] coord The coordinates of atoms, size natoms x 3.
    * @param[in] atype The atom types, size natoms.
    * @param[in] box The cell, size 9.
@@ -84,7 +89,7 @@ class DeepMLU : public DeepBaseModel {
             const std::string& file_content = "");
 
   /**
-   * @brief Evaluate the per-frame U value.
+   * @brief Evaluate the predicted parameters.
    **/
   template <typename VALUETYPE>
   void compute(std::vector<VALUETYPE>& u_per_frame,

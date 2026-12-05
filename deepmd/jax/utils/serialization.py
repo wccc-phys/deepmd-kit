@@ -345,7 +345,6 @@ def deserialize_to_file(
                 nlist: jnp.ndarray,
                 mapping: jnp.ndarray,
                 fparam: jnp.ndarray,
-                uparam: jnp.ndarray,
                 aparam: jnp.ndarray,
                 *conditioning: jnp.ndarray | None,
             ) -> dict[str, jnp.ndarray]:
@@ -363,7 +362,6 @@ def deserialize_to_file(
                         nlist,
                         mapping,
                         fparam,
-                        uparam,
                         aparam,
                         do_atomic_virial=do_atomic_virial,
                         **model_kwargs,
@@ -387,9 +385,6 @@ def deserialize_to_file(
                 jax.ShapeDtypeStruct((nf, model.get_dim_fparam()), jnp.float64)
                 if model.get_dim_fparam()
                 else None,  # fparam
-                jax.ShapeDtypeStruct((nf, model.get_dim_uparam()), jnp.float64)
-                if model.get_dim_uparam()
-                else None,  # uparam
                 jax.ShapeDtypeStruct((nf, nloc, model.get_dim_aparam()), jnp.float64)
                 if model.get_dim_aparam()
                 else None,  # aparam
@@ -445,9 +440,6 @@ def deserialize_to_file(
             "numb_dos": model.get_numb_dos(),
             "dim_fparam": model.get_dim_fparam(),
             "dim_uparam": model.get_dim_uparam(),
-            "uparam_mode": model.get_uparam_mode()
-            if callable(getattr(model, "get_uparam_mode", None))
-            else "frame",
             "dim_aparam": model.get_dim_aparam(),
             "sel_type": model.get_sel_type(),
             "is_aparam_nall": model.is_aparam_nall(),
@@ -467,8 +459,6 @@ def deserialize_to_file(
             "dim_chg_spin": dim_chg_spin,
             "default_chg_spin": model.get_default_chg_spin(),
             "full_neighbor_list": full_neighbor_list,
-            "has_default_uparam": model.has_default_uparam(),
-            "default_uparam": model.get_default_uparam(),
         }
         save_dp_model(filename=model_file, model_dict=data)
     elif model_file.endswith(".savedmodel"):

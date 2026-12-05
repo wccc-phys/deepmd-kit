@@ -45,6 +45,8 @@ class PropertyModel(DPModelCommon, DPPropertyModel_):
         }
         if "mask" in out_def_data:
             output_def["mask"] = out_def_data["mask"]
+        if "pair_geom" in out_def_data:
+            output_def["pair_geom"] = out_def_data["pair_geom"]
         return output_def
 
     def forward(
@@ -73,6 +75,9 @@ class PropertyModel(DPModelCommon, DPPropertyModel_):
         model_predict[self.get_var_name()] = model_ret[f"{self.get_var_name()}_redu"]
         if "mask" in model_ret:
             model_predict["mask"] = model_ret["mask"]
+        if "pair_geom" in model_ret:
+            # non-trainable helper of the mluv fitting, consumed by the loss
+            model_predict["pair_geom"] = model_ret["pair_geom"]
         return model_predict
 
     @torch.jit.export
@@ -122,4 +127,24 @@ class PropertyModel(DPModelCommon, DPPropertyModel_):
         model_predict[self.get_var_name()] = model_ret[f"{self.get_var_name()}_redu"]
         if "mask" in model_ret:
             model_predict["mask"] = model_ret["mask"]
+        if "pair_geom" in model_ret:
+            model_predict["pair_geom"] = model_ret["pair_geom"]
         return model_predict
+
+
+class PropertyModelMLUV(PropertyModel):
+    """Frozen-module view of an mluv property model.
+
+    Exposes the uparam ABI getter that the C++ lower (LAMMPS) queries on the
+    TorchScript module: ``get_dim_uparam`` returns ``1 + nv``, the number of
+    per-atom uparam columns (the Hubbard U plus the V slots).  The eager
+    class deliberately keeps ``get_dim_uparam`` absent: the training
+    pipeline routes ``uparam`` to the labels for every model that predicts
+    it (``FittingParams.uparam_is_label``), which keys on the getter being
+    absent there.
+    """
+
+    @torch.jit.export
+    def get_dim_uparam(self) -> int:
+        """Columns of the per-atom uparam output: U plus the V slots."""
+        return int(self.atomic_model.fitting_net.nv_buffer.item()) + 1
