@@ -78,4 +78,4 @@ system/
 
 # local build artifacts
 buildcxx2/
-deepmd/lib/
+deepmd/lib

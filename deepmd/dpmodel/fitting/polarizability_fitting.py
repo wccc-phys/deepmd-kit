@@ -309,6 +309,7 @@ class PolarFitting(GeneralFitting):
         fparam: Array | None = None,
         uparam: Array | None = None,
         aparam: Array | None = None,
+        return_middle_output: bool = False,
     ) -> dict[str, Array]:
         """Calculate the fitting.
 
@@ -333,6 +334,10 @@ class PolarFitting(GeneralFitting):
             The DFT+U parameter. shape: nf x nup. nup being `numb_uparam`
         aparam
             The atomic parameter. shape: nf x nloc x nap. nap being `numb_aparam`
+        return_middle_output
+            Whether this call also returns the input of the output layer, the
+            activation after the last hidden layer, under the
+            ``middle_output`` key.
 
         """
         xp = array_api_compat.array_namespace(descriptor, atype)
@@ -342,7 +347,15 @@ class PolarFitting(GeneralFitting):
         )
         # (nframes, nloc, _net_out_dim)
         results = self._call_common(
-            descriptor, atype, gr, g2, h2, fparam, uparam, aparam
+            descriptor,
+            atype,
+            gr,
+            g2,
+            h2,
+            fparam,
+            uparam,
+            aparam,
+            return_middle_output=return_middle_output,
         )
         out = results.pop(self.var_name)
         # out = out * self.scale[atype, ...]

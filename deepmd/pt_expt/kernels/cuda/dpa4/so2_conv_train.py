@@ -48,6 +48,11 @@ is evaluated entirely inside the operator, with an identity competition norm
 or the per-focus RMS norm (``focus_norm=True``), whose learnable scales enter
 as the ``norm_scale`` input and receive closed-form gradients to both orders.
 Unsupported blocks keep the narrower fused paths.
+
+The kernels compute in float32 or bfloat16, the latter under automatic mixed
+precision. Their float64 instantiations serve only the numerical validation of
+the operator and exist in a build with ``DEEPMD_ENABLE_DPA4_FP64=ON``; see
+:func:`float64_available`.
 """
 
 from __future__ import (
@@ -75,6 +80,7 @@ if TYPE_CHECKING:
 __all__ = [
     "SO2ValueTrainCuda",
     "ensure_registered",
+    "float64_available",
     "make_cuda_so2_value",
     "op_available",
 ]
@@ -84,6 +90,17 @@ def op_available() -> bool:
     """Return whether the fused value-path forward is loaded."""
     ops = getattr(torch.ops, "deepmd", None)
     return ops is not None and hasattr(ops, "sezm_so2_value_fwd")
+
+
+def float64_available() -> bool:
+    """Return whether the loaded operator carries its float64 kernels.
+
+    Training never reaches them: the model binds the operator for float32
+    parameters only, and automatic mixed precision runs in bfloat16. The
+    float64 instantiations serve the numerical validation of the operator and
+    are compiled by a build with ``DEEPMD_ENABLE_DPA4_FP64=ON``.
+    """
+    return op_available() and bool(torch.ops.deepmd.sezm_so2_value_supports_float64())
 
 
 def _alpha_dtype(working: torch.dtype) -> torch.dtype:
@@ -992,19 +1009,18 @@ class SO2ValueTrainCuda:
         )
 
         run_coeff, _, run_exponents, _ = wigner_run_tables(conv.lmax)
-        self._run_coeff_cpu = run_coeff
-        self._run_coeff: Tensor | None = None
+        # The table is a non-persistent buffer of the convolution: it moves
+        # with the module and every trace captures it as a real tensor.
+        conv.register_buffer(
+            "_cuda_run_coeff",
+            run_coeff.to(device=next(conv.parameters()).device),
+            persistent=False,
+        )
         self._run_exponents = [int(value) for value in run_exponents.reshape(-1)]
 
-    def _run_coefficients(self, device: torch.device, dtype: torch.dtype) -> Tensor:
-        """Return the packed-run coefficient table on the compute device."""
-        if (
-            self._run_coeff is None
-            or self._run_coeff.device != device
-            or self._run_coeff.dtype != dtype
-        ):
-            self._run_coeff = self._run_coeff_cpu.to(device=device, dtype=dtype)
-        return self._run_coeff
+    def _run_coefficients(self, dtype: torch.dtype) -> Tensor:
+        """Return the packed-run coefficient table in the compute dtype."""
+        return self._conv._cuda_run_coeff.to(dtype=dtype)
 
     @torch.amp.autocast("cuda", enabled=False)
     def edge_runs(self, edge_cache: Any) -> Tensor:
@@ -1025,9 +1041,7 @@ class SO2ValueTrainCuda:
             )
             runs = torch.matmul(
                 monomials,
-                self._run_coefficients(quaternion.device, monomials.dtype).transpose(
-                    0, 1
-                ),
+                self._run_coefficients(monomials.dtype).transpose(0, 1),
             )
             if store is not None:
                 store[key] = runs
@@ -1043,13 +1057,16 @@ class SO2ValueTrainCuda:
         conv = self._conv
         m0 = (conv.lmax + 1) * conv.so2_focus_dim
         w0_list, w1_list, gw_list = [], [], []
+        # A parity map has no W_v block, so its |m| = 1 block is
+        # [[W_u, 0], [0, W_u]] and the kernels read the shared W_u of one sign.
+        m1 = (1 if conv.parity else 2) * conv.lmax * conv.so2_focus_dim
         for layer, linear in enumerate(conv.so2_linears):
             weight = linear._build_so2_weight()
             if not differentiable:
                 weight = weight.detach()
-            weight = weight.permute(1, 0, 2).contiguous()
+            weight = weight.permute(1, 0, 2)  # (F, D_m*Cf, D_m*Cf)
             w0_list.append(weight[:, :m0, :m0])
-            w1_list.append(weight[:, m0:, m0:])
+            w1_list.append(weight[:, m0 : m0 + m1, m0 : m0 + m1])
             non_linear = conv.non_linearities[layer]
             if type(non_linear).__name__ == "GatedActivation":
                 gate = non_linear.gate_linear.weight

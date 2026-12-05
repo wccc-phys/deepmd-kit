@@ -49,8 +49,8 @@ class SpinEnergyModel(SpinModel):
         spin: torch.Tensor,
         box: torch.Tensor | None = None,
         fparam: torch.Tensor | None = None,
-        aparam: torch.Tensor | None = None,
         uparam: torch.Tensor | None = None,
+        aparam: torch.Tensor | None = None,
         do_atomic_virial: bool = False,
         charge_spin: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
@@ -88,8 +88,8 @@ class SpinEnergyModel(SpinModel):
         nlist: torch.Tensor,
         mapping: torch.Tensor | None = None,
         fparam: torch.Tensor | None = None,
-        aparam: torch.Tensor | None = None,
         uparam: torch.Tensor | None = None,
+        aparam: torch.Tensor | None = None,
         do_atomic_virial: bool = False,
         charge_spin: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
@@ -132,8 +132,8 @@ class SpinEnergyModel(SpinModel):
         nlist: torch.Tensor,
         mapping: torch.Tensor | None = None,
         fparam: torch.Tensor | None = None,
-        aparam: torch.Tensor | None = None,
         uparam: torch.Tensor | None = None,
+        aparam: torch.Tensor | None = None,
         do_atomic_virial: bool = False,
         charge_spin: torch.Tensor | None = None,
         **make_fx_kwargs: Any,
@@ -146,7 +146,7 @@ class SpinEnergyModel(SpinModel):
 
         Parameters
         ----------
-        extended_coord, extended_atype, extended_spin, nlist, mapping, fparam, aparam, do_atomic_virial, charge_spin
+        extended_coord, extended_atype, extended_spin, nlist, mapping, fparam, uparam, aparam, do_atomic_virial, charge_spin
             Sample inputs with representative shapes (used for tracing).
         **make_fx_kwargs
             Extra keyword arguments forwarded to ``make_fx``
@@ -156,7 +156,7 @@ class SpinEnergyModel(SpinModel):
         -------
         torch.nn.Module
             A traced module whose ``forward`` accepts
-            ``(extended_coord, extended_atype, extended_spin, nlist, mapping, fparam, aparam, charge_spin)``
+            ``(extended_coord, extended_atype, extended_spin, nlist, mapping, fparam, uparam, aparam, charge_spin)``
             and returns a dict with the same keys as ``forward_lower``.
         """
         traced = self.forward_common_lower_exportable(
@@ -226,7 +226,7 @@ class SpinEnergyModel(SpinModel):
             nlist,
             mapping,
             fparam,
-            aparam,
             uparam,
+            aparam,
             charge_spin,
         )

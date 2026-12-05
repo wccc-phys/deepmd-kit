@@ -9,6 +9,9 @@ from torch.fx.experimental.proxy_tensor import (
     make_fx,
 )
 
+from deepmd.dpmodel.descriptor.dpa4 import (
+    DescrptDPA4,
+)
 from deepmd.dpmodel.model.spin_model import SpinModel as SpinModelDP
 from deepmd.pt_expt.common import (
     torch_module,
@@ -28,6 +31,12 @@ from .model import (
 
 @torch_module
 class SpinModel(SpinModelDP):
+    def __init__(self, backbone_model: torch.nn.Module, spin: Spin) -> None:
+        """Initialize a spin wrapper around a compatible backbone."""
+        if any(isinstance(module, DescrptDPA4) for module in backbone_model.modules()):
+            raise ValueError("DPA4/SeZM spin models require a native spin model.")
+        super().__init__(backbone_model=backbone_model, spin=spin)
+
     def __getattr__(self, name: str) -> Any:
         """Get attribute from the wrapped model.
 
@@ -48,6 +57,20 @@ class SpinModel(SpinModelDP):
             return getattr(backbone, name)
         raise AttributeError(name)
 
+    @property
+    def min_nbor_dist(self) -> float | None:
+        """Minimal neighbor distance, stored on the backbone model.
+
+        ``__getattr__`` only delegates reads, so without this property an
+        assignment would land on the wrapper while ``get_min_nbor_dist`` and
+        ``enable_compression`` keep reading the backbone.
+        """
+        return self.backbone_model.min_nbor_dist
+
+    @min_nbor_dist.setter
+    def min_nbor_dist(self, value: float | None) -> None:
+        self.backbone_model.min_nbor_dist = value
+
     def forward_common_lower_exportable(
         self,
         extended_coord: torch.Tensor,
@@ -56,8 +79,8 @@ class SpinModel(SpinModelDP):
         nlist: torch.Tensor,
         mapping: torch.Tensor | None = None,
         fparam: torch.Tensor | None = None,
-        aparam: torch.Tensor | None = None,
         uparam: torch.Tensor | None = None,
+        aparam: torch.Tensor | None = None,
         do_atomic_virial: bool = False,
         charge_spin: torch.Tensor | None = None,
         **make_fx_kwargs: Any,
@@ -74,7 +97,7 @@ class SpinModel(SpinModelDP):
 
         Parameters
         ----------
-        extended_coord, extended_atype, extended_spin, nlist, mapping, fparam, aparam, uparam, do_atomic_virial
+        extended_coord, extended_atype, extended_spin, nlist, mapping, fparam, uparam, aparam, do_atomic_virial, charge_spin
             Sample inputs with representative shapes (used for tracing).
         **make_fx_kwargs
             Extra keyword arguments forwarded to ``make_fx``
@@ -85,8 +108,8 @@ class SpinModel(SpinModelDP):
         torch.nn.Module
             A traced module whose ``forward`` accepts
             ``(extended_coord, extended_atype, extended_spin, nlist,
-            mapping, fparam, aparam, uparam)`` and returns a dict with the same
-            keys as ``call_common_lower``.
+            mapping, fparam, uparam, aparam, charge_spin)`` and returns a dict
+            with the same keys as ``call_common_lower``.
         """
         model = self
 
@@ -97,8 +120,8 @@ class SpinModel(SpinModelDP):
             nlist: torch.Tensor,
             mapping: torch.Tensor | None,
             fparam: torch.Tensor | None,
-            aparam: torch.Tensor | None,
             uparam: torch.Tensor | None,
+            aparam: torch.Tensor | None,
             charge_spin: torch.Tensor | None,
         ) -> dict[str, torch.Tensor]:
             extended_coord = extended_coord.detach().requires_grad_(True)
@@ -110,8 +133,8 @@ class SpinModel(SpinModelDP):
                 nlist,
                 mapping,
                 fparam=fparam,
-                aparam=aparam,
                 uparam=uparam,
+                aparam=aparam,
                 charge_spin=charge_spin,
                 do_atomic_virial=do_atomic_virial,
             )
@@ -135,8 +158,8 @@ class SpinModel(SpinModelDP):
                 nlist,
                 mapping,
                 fparam,
-                aparam,
                 uparam,
+                aparam,
                 charge_spin,
             )
         finally:
@@ -151,8 +174,8 @@ class SpinModel(SpinModelDP):
         nlist: torch.Tensor,
         mapping: torch.Tensor | None,
         fparam: torch.Tensor | None,
-        aparam: torch.Tensor | None,
         uparam: torch.Tensor | None = None,
+        aparam: torch.Tensor | None = None,
         charge_spin: torch.Tensor | None = None,
         send_list: torch.Tensor = None,
         send_proc: torch.Tensor = None,
@@ -181,8 +204,8 @@ class SpinModel(SpinModelDP):
             nlist: torch.Tensor,
             mapping: torch.Tensor | None,
             fparam: torch.Tensor | None,
-            aparam: torch.Tensor | None,
             uparam: torch.Tensor | None,
+            aparam: torch.Tensor | None,
             charge_spin: torch.Tensor | None,
             send_list: torch.Tensor,
             send_proc: torch.Tensor,
@@ -220,8 +243,8 @@ class SpinModel(SpinModelDP):
                 nlist,
                 mapping,
                 fparam=fparam,
-                aparam=aparam,
                 uparam=uparam,
+                aparam=aparam,
                 do_atomic_virial=do_atomic_virial,
                 comm_dict=comm_dict,
                 charge_spin=charge_spin,
@@ -243,8 +266,8 @@ class SpinModel(SpinModelDP):
                 nlist,
                 mapping,
                 fparam,
-                aparam,
                 uparam,
+                aparam,
                 charge_spin,
                 send_list,
                 send_proc,

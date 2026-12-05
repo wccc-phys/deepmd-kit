@@ -327,8 +327,8 @@ inline void DP_DeepPotCompute_variant(DP_DeepPot* dp,
     DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, ae, av, coord_, atype_, cell_,
                                       fparam_, uparam_, aparam_, charge_spin_));
   } else {
-    DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, coord_, atype_, cell_, fparam_, uparam_,
-                                      aparam_, charge_spin_));
+    DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, coord_, atype_, cell_, fparam_,
+                                      uparam_, aparam_, charge_spin_));
   }
   // copy from C++ vectors to C arrays, if not NULL pointer
   if (energy) {
@@ -412,7 +412,8 @@ inline void DP_DeepSpinCompute_variant(DP_DeepSpin* dp,
   std::vector<VALUETYPE> uparam_;
   if (uparam) {
     uparam_.assign(uparam, uparam + nframes * dp->duparam);
-  }  if (fparam) {
+  }
+  if (fparam) {
     fparam_.assign(fparam, fparam + nframes * dp->dfparam);
   }
   std::vector<VALUETYPE> aparam_;
@@ -429,9 +430,9 @@ inline void DP_DeepSpinCompute_variant(DP_DeepSpin* dp,
   std::vector<double> e;
   std::vector<VALUETYPE> f, fm, v, ae, av;
 
-  DP_REQUIRES_OK(dp, dp->dp.compute(e, f, fm, v, ae, av, coord_, spin_, atype_,
-                                    cell_, fparam_, uparam_, aparam_,
-                                    charge_spin_));
+  DP_REQUIRES_OK(
+      dp, dp->dp.compute(e, f, fm, v, ae, av, coord_, spin_, atype_, cell_,
+                         fparam_, uparam_, aparam_, charge_spin_));
   // copy from C++ vectors to C arrays, if not NULL pointer
   if (energy) {
     std::copy(e.begin(), e.end(), energy);
@@ -543,10 +544,9 @@ inline void DP_DeepPotComputeNList_variant(
   std::vector<VALUETYPE> f, v, ae, av;
 
   if (atomic_energy || atomic_virial) {
-    DP_REQUIRES_OK(
-        dp, dp->dp.compute(e, f, v, ae, av, coord_, atype_, cell_, nghost,
-                           nlist->nl, ago, fparam_, uparam_, aparam_,
-                           charge_spin_));
+    DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, ae, av, coord_, atype_, cell_,
+                                      nghost, nlist->nl, ago, fparam_, uparam_,
+                                      aparam_, charge_spin_));
   } else {
     DP_REQUIRES_OK(
         dp, dp->dp.compute(e, f, v, coord_, atype_, cell_, nghost, nlist->nl,
@@ -936,8 +936,8 @@ void DP_DeepPotModelDeviCompute_variant(
     DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, ae, av, coord_, atype_, cell_,
                                       fparam_, uparam_, aparam_, charge_spin_));
   } else {
-    DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, coord_, atype_, cell_, fparam_, uparam_,
-                                      aparam_, charge_spin_));
+    DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, coord_, atype_, cell_, fparam_,
+                                      uparam_, aparam_, charge_spin_));
   }
   // 2D vector to 2D array, flatten first
   if (energy) {
@@ -1035,7 +1035,8 @@ void DP_DeepSpinModelDeviCompute_variant(
   std::vector<VALUETYPE> uparam_;
   if (uparam) {
     uparam_.assign(uparam, uparam + nframes * dp->duparam);
-  }  if (fparam) {
+  }
+  if (fparam) {
     fparam_.assign(fparam, fparam + dp->dfparam);
   }
   std::vector<VALUETYPE> aparam_;
@@ -1187,10 +1188,9 @@ void DP_DeepPotModelDeviComputeNList_variant(
   std::vector<std::vector<VALUETYPE>> f, v, ae, av;
 
   if (atomic_energy || atomic_virial) {
-    DP_REQUIRES_OK(
-        dp, dp->dp.compute(e, f, v, ae, av, coord_, atype_, cell_, nghost,
-                           nlist->nl, ago, fparam_, uparam_, aparam_,
-                           charge_spin_));
+    DP_REQUIRES_OK(dp, dp->dp.compute(e, f, v, ae, av, coord_, atype_, cell_,
+                                      nghost, nlist->nl, ago, fparam_, uparam_,
+                                      aparam_, charge_spin_));
   } else {
     DP_REQUIRES_OK(
         dp, dp->dp.compute(e, f, v, coord_, atype_, cell_, nghost, nlist->nl,
@@ -1302,7 +1302,8 @@ void DP_DeepSpinModelDeviComputeNList_variant(
   std::vector<VALUETYPE> uparam_;
   if (uparam) {
     uparam_.assign(uparam, uparam + nframes * dp->duparam);
-  }  if (fparam) {
+  }
+  if (fparam) {
     fparam_.assign(fparam, fparam + dp->dfparam);
   }
   std::vector<VALUETYPE> aparam_;
@@ -1326,10 +1327,9 @@ void DP_DeepSpinModelDeviComputeNList_variant(
                                       atype_, cell_, nghost, nlist->nl, ago,
                                       fparam_, uparam_, aparam_, charge_spin_));
   } else {
-    DP_REQUIRES_OK(
-        dp, dp->dp.compute(e, f, fm, v, coord_, spin_, atype_, cell_, nghost,
-                           nlist->nl, ago, fparam_, uparam_, aparam_,
-                           charge_spin_));
+    DP_REQUIRES_OK(dp, dp->dp.compute(e, f, fm, v, coord_, spin_, atype_, cell_,
+                                      nghost, nlist->nl, ago, fparam_, uparam_,
+                                      aparam_, charge_spin_));
   }
   // 2D vector to 2D array, flatten first
   if (energy) {
@@ -1740,6 +1740,51 @@ const char* string_to_char(std::string& str) {
   return buffer;
 }
 
+static std::vector<double> copy_optional_host_values(const double* values,
+                                                     const int64_t size,
+                                                     const char* name) {
+  if (size < 0 || (size > 0 && values == nullptr)) {
+    throw deepmd::deepmd_exception(
+        std::string(name) +
+        " requires a non-null pointer and non-negative size");
+  }
+  return size > 0 ? std::vector<double>(values, values + size)
+                  : std::vector<double>();
+}
+
+template <typename EDGE_TYPE>
+static void DP_DeepPotComputeEdgesGPU_variant(DP_DeepPot* dp,
+                                              double* d_atom_energy,
+                                              double* d_force,
+                                              double* d_atom_virial,
+                                              const double* d_coord,
+                                              const int* d_atype,
+                                              const int* d_edge_index,
+                                              const EDGE_TYPE* d_edge_vec,
+                                              const int nloc,
+                                              const int nedge,
+                                              const double* fparam,
+                                              const int64_t fparam_size,
+                                              const double* aparam,
+                                              const int64_t aparam_size,
+                                              const int nall_nodes,
+                                              const DP_Nlist* comm_nlist) {
+  try {
+    const auto fparam_values =
+        copy_optional_host_values(fparam, fparam_size, "fparam");
+    const auto aparam_values =
+        copy_optional_host_values(aparam, aparam_size, "aparam");
+    const deepmd::InputNlist* communication =
+        comm_nlist != nullptr ? &comm_nlist->nl : nullptr;
+    dp->dp.compute_edges_gpu(d_atom_energy, d_force, d_atom_virial, d_coord,
+                             d_atype, d_edge_index, d_edge_vec, nloc, nedge,
+                             fparam_values, aparam_values, nall_nodes,
+                             communication);
+  } catch (deepmd::deepmd_exception& ex) {
+    dp->exception = std::string(ex.what());
+  }
+}
+
 extern "C" {
 
 const char* DP_NlistCheckOK(DP_Nlist* nlist) {
@@ -1810,6 +1855,131 @@ void DP_DeepPotComputeNListf(DP_DeepPot* dp,
   DP_DeepPotComputeNList_variant<float>(
       dp, 1, natoms, coord, atype, cell, nghost, nlist, ago, NULL, NULL, NULL,
       energy, force, virial, atomic_energy, atomic_virial);
+}
+
+void DP_DeepPotComputeEdgesGPU(DP_DeepPot* dp,
+                               double* d_atom_energy,
+                               double* d_force,
+                               double* d_atom_virial,
+                               const double* d_coord,
+                               const int* d_atype,
+                               const int* d_edge_index,
+                               const double* d_edge_vec,
+                               const int nloc,
+                               const int nedge,
+                               const double* fparam,
+                               const int64_t fparam_size,
+                               const double* aparam,
+                               const int64_t aparam_size,
+                               const int nall_nodes,
+                               const DP_Nlist* comm_nlist) {
+  DP_DeepPotComputeEdgesGPU_variant(dp, d_atom_energy, d_force, d_atom_virial,
+                                    d_coord, d_atype, d_edge_index, d_edge_vec,
+                                    nloc, nedge, fparam, fparam_size, aparam,
+                                    aparam_size, nall_nodes, comm_nlist);
+}
+
+void DP_DeepPotComputeEdgesGPUFloat32(DP_DeepPot* dp,
+                                      double* d_atom_energy,
+                                      double* d_force,
+                                      double* d_atom_virial,
+                                      const double* d_coord,
+                                      const int* d_atype,
+                                      const int* d_edge_index,
+                                      const float* d_edge_vec,
+                                      const int nloc,
+                                      const int nedge,
+                                      const double* fparam,
+                                      const int64_t fparam_size,
+                                      const double* aparam,
+                                      const int64_t aparam_size,
+                                      const int nall_nodes,
+                                      const DP_Nlist* comm_nlist) {
+  DP_DeepPotComputeEdgesGPU_variant(dp, d_atom_energy, d_force, d_atom_virial,
+                                    d_coord, d_atype, d_edge_index, d_edge_vec,
+                                    nloc, nedge, fparam, fparam_size, aparam,
+                                    aparam_size, nall_nodes, comm_nlist);
+}
+
+void DP_DPA4ComputeCanonicalGraphGPU(DP_DeepPot* dp,
+                                     double* d_atom_energy,
+                                     double* d_force,
+                                     double* d_virial,
+                                     double* d_atom_virial,
+                                     const int64_t* d_atype,
+                                     const void* d_source,
+                                     DP_CanonicalIndexWidth index_width,
+                                     const float* d_edge_vec,
+                                     const int64_t* d_destination_row_ptr,
+                                     const int64_t* d_source_row_ptr,
+                                     const int64_t* d_source_order,
+                                     const double* d_coord,
+                                     void* world,
+                                     const double* box,
+                                     int64_t nloc,
+                                     int64_t nall_nodes,
+                                     int64_t edge_storage,
+                                     void* stream) {
+  DP_DPA4ComputeCanonicalGraphGPU2(
+      dp, d_atom_energy, d_force, d_virial, d_atom_virial, d_atype, d_source,
+      index_width, d_edge_vec, d_destination_row_ptr, d_source_row_ptr,
+      d_source_order, d_coord, world, nullptr, box, nloc, nall_nodes,
+      edge_storage, stream);
+}
+
+void DP_DPA4ComputeCanonicalGraphGPU2(DP_DeepPot* dp,
+                                      double* d_atom_energy,
+                                      double* d_force,
+                                      double* d_virial,
+                                      double* d_atom_virial,
+                                      const int64_t* d_atype,
+                                      const void* d_source,
+                                      DP_CanonicalIndexWidth index_width,
+                                      const float* d_edge_vec,
+                                      const int64_t* d_destination_row_ptr,
+                                      const int64_t* d_source_row_ptr,
+                                      const int64_t* d_source_order,
+                                      const double* d_coord,
+                                      void* world,
+                                      const DP_HaloExchange* halo,
+                                      const double* box,
+                                      const int64_t nloc,
+                                      const int64_t nall_nodes,
+                                      const int64_t edge_storage,
+                                      void* stream) {
+  DP_REQUIRES_OK(
+      dp, dp->dp.compute_canonical_graph_gpu(
+              d_atom_energy, d_force, d_virial, d_atom_virial, d_atype,
+              d_source, index_width, d_edge_vec, d_destination_row_ptr,
+              d_source_row_ptr, d_source_order, d_coord, world, halo, box, nloc,
+              nall_nodes, edge_storage, stream));
+}
+
+bool DP_DeepPotCanonicalGraphRequiresSourceCSR(DP_DeepPot* dp) {
+  try {
+    return dp->dp.canonical_graph_requires_source_csr();
+  } catch (deepmd::deepmd_exception& ex) {
+    dp->exception = std::string(ex.what());
+    return false;
+  }
+}
+
+bool DP_DeepPotCanonicalGraphRequiresHalo(DP_DeepPot* dp) {
+  try {
+    return dp->dp.canonical_graph_requires_halo();
+  } catch (deepmd::deepmd_exception& ex) {
+    dp->exception = std::string(ex.what());
+    return false;
+  }
+}
+
+bool DP_DeepPotHasLongRange(DP_DeepPot* dp) {
+  try {
+    return dp->dp.has_long_range();
+  } catch (deepmd::deepmd_exception& ex) {
+    dp->exception = std::string(ex.what());
+    return false;
+  }
 }
 
 // multiple frames
@@ -1978,9 +2148,9 @@ void DP_DeepPotCompute3(DP_DeepPot* dp,
                         double* virial,
                         double* atomic_energy,
                         double* atomic_virial) {
-  DP_DeepPotCompute_variant<double>(dp, nframes, natoms, coord, atype, cell,
-                                    fparam, aparam, uparam, energy, force, virial,
-                                    atomic_energy, atomic_virial, charge_spin);
+  DP_DeepPotCompute_variant<double>(
+      dp, nframes, natoms, coord, atype, cell, fparam, aparam, uparam, energy,
+      force, virial, atomic_energy, atomic_virial, charge_spin);
 }
 
 void DP_DeepPotComputef3(DP_DeepPot* dp,
@@ -1998,9 +2168,9 @@ void DP_DeepPotComputef3(DP_DeepPot* dp,
                          float* virial,
                          float* atomic_energy,
                          float* atomic_virial) {
-  DP_DeepPotCompute_variant<float>(dp, nframes, natoms, coord, atype, cell,
-                                   fparam, aparam, uparam, energy, force, virial,
-                                   atomic_energy, atomic_virial, charge_spin);
+  DP_DeepPotCompute_variant<float>(
+      dp, nframes, natoms, coord, atype, cell, fparam, aparam, uparam, energy,
+      force, virial, atomic_energy, atomic_virial, charge_spin);
 }
 
 void DP_DeepPotComputeNList3(DP_DeepPot* dp,
@@ -2023,8 +2193,8 @@ void DP_DeepPotComputeNList3(DP_DeepPot* dp,
                              double* atomic_virial) {
   DP_DeepPotComputeNList_variant<double>(
       dp, nframes, natoms, coord, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, virial, atomic_energy, atomic_virial, charge_spin);
+      uparam, aparam, energy, force, virial, atomic_energy, atomic_virial,
+      charge_spin);
 }
 
 void DP_DeepPotComputeNListf3(DP_DeepPot* dp,
@@ -2047,8 +2217,8 @@ void DP_DeepPotComputeNListf3(DP_DeepPot* dp,
                               float* atomic_virial) {
   DP_DeepPotComputeNList_variant<float>(
       dp, nframes, natoms, coord, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, virial, atomic_energy, atomic_virial, charge_spin);
+      uparam, aparam, energy, force, virial, atomic_energy, atomic_virial,
+      charge_spin);
 }
 
 void DP_DeepSpinComputeNListf2(DP_DeepSpin* dp,
@@ -2072,8 +2242,8 @@ void DP_DeepSpinComputeNListf2(DP_DeepSpin* dp,
                                float* atomic_virial) {
   DP_DeepSpinComputeNList_variant<float>(
       dp, nframes, natoms, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, force_mag, virial, atomic_energy, atomic_virial);
+      uparam, aparam, energy, force, force_mag, virial, atomic_energy,
+      atomic_virial);
 }
 
 // charge_spin-aware spin variants (version 3): same as the version-2 spin
@@ -2095,9 +2265,10 @@ void DP_DeepSpinCompute3(DP_DeepSpin* dp,
                          double* virial,
                          double* atomic_energy,
                          double* atomic_virial) {
-  DP_DeepSpinCompute_variant<double>(
-      dp, nframes, natoms, coord, spin, atype, cell, fparam, aparam, uparam, energy,
-      force, force_mag, virial, atomic_energy, atomic_virial, charge_spin);
+  DP_DeepSpinCompute_variant<double>(dp, nframes, natoms, coord, spin, atype,
+                                     cell, fparam, aparam, uparam, energy,
+                                     force, force_mag, virial, atomic_energy,
+                                     atomic_virial, charge_spin);
 }
 
 void DP_DeepSpinComputef3(DP_DeepSpin* dp,
@@ -2117,9 +2288,10 @@ void DP_DeepSpinComputef3(DP_DeepSpin* dp,
                           float* virial,
                           float* atomic_energy,
                           float* atomic_virial) {
-  DP_DeepSpinCompute_variant<float>(
-      dp, nframes, natoms, coord, spin, atype, cell, fparam, aparam, uparam, energy,
-      force, force_mag, virial, atomic_energy, atomic_virial, charge_spin);
+  DP_DeepSpinCompute_variant<float>(dp, nframes, natoms, coord, spin, atype,
+                                    cell, fparam, aparam, uparam, energy, force,
+                                    force_mag, virial, atomic_energy,
+                                    atomic_virial, charge_spin);
 }
 
 void DP_DeepSpinComputeNList3(DP_DeepSpin* dp,
@@ -2144,9 +2316,8 @@ void DP_DeepSpinComputeNList3(DP_DeepSpin* dp,
                               double* atomic_virial) {
   DP_DeepSpinComputeNList_variant<double>(
       dp, nframes, natoms, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, force_mag, virial, atomic_energy, atomic_virial,
-      charge_spin);
+      uparam, aparam, energy, force, force_mag, virial, atomic_energy,
+      atomic_virial, charge_spin);
 }
 
 void DP_DeepSpinComputeNListf3(DP_DeepSpin* dp,
@@ -2171,36 +2342,84 @@ void DP_DeepSpinComputeNListf3(DP_DeepSpin* dp,
                                float* atomic_virial) {
   DP_DeepSpinComputeNList_variant<float>(
       dp, nframes, natoms, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, force_mag, virial, atomic_energy, atomic_virial,
-      charge_spin);
+      uparam, aparam, energy, force, force_mag, virial, atomic_energy,
+      atomic_virial, charge_spin);
 }
 
-void DP_DeepSpinComputeCanonicalGraphGPU(DP_DeepSpin* dp,
+void DP_DPA4SpinComputeCanonicalGraphGPU(DP_DeepSpin* dp,
                                          double* d_atom_energy,
                                          double* d_force,
                                          double* d_force_mag,
+                                         double* d_virial,
                                          double* d_atom_virial,
                                          const int64_t* d_atype,
-                                         const uint32_t* d_source,
+                                         const void* d_source,
+                                         DP_CanonicalIndexWidth index_width,
                                          const float* d_edge_vec,
                                          const int64_t* d_destination_row_ptr,
                                          const int64_t* d_source_row_ptr,
-                                         const uint32_t* d_source_order,
+                                         const int64_t* d_source_order,
                                          const float* d_spin,
-                                         const int nloc,
-                                         const int nall_nodes,
-                                         const int64_t edge_storage) {
+                                         int64_t nloc,
+                                         int64_t nall_nodes,
+                                         int64_t edge_storage,
+                                         void* stream) {
+  DP_DPA4SpinComputeCanonicalGraphGPU2(
+      dp, d_atom_energy, d_force, d_force_mag, d_virial, d_atom_virial, d_atype,
+      d_source, index_width, d_edge_vec, d_destination_row_ptr,
+      d_source_row_ptr, d_source_order, d_spin, nullptr, nullptr, nloc,
+      nall_nodes, edge_storage, stream);
+}
+
+void DP_DPA4SpinComputeCanonicalGraphGPU2(DP_DeepSpin* dp,
+                                          double* d_atom_energy,
+                                          double* d_force,
+                                          double* d_force_mag,
+                                          double* d_virial,
+                                          double* d_atom_virial,
+                                          const int64_t* d_atype,
+                                          const void* d_source,
+                                          DP_CanonicalIndexWidth index_width,
+                                          const float* d_edge_vec,
+                                          const int64_t* d_destination_row_ptr,
+                                          const int64_t* d_source_row_ptr,
+                                          const int64_t* d_source_order,
+                                          const float* d_spin,
+                                          void* world,
+                                          const DP_HaloExchange* halo,
+                                          const int64_t nloc,
+                                          const int64_t nall_nodes,
+                                          const int64_t edge_storage,
+                                          void* stream) {
   DP_REQUIRES_OK(
       dp, dp->dp.compute_canonical_graph_gpu(
-              d_atom_energy, d_force, d_force_mag, d_atom_virial, d_atype,
-              d_source, d_edge_vec, d_destination_row_ptr, d_source_row_ptr,
-              d_source_order, d_spin, nloc, nall_nodes, edge_storage));
+              d_atom_energy, d_force, d_force_mag, d_virial, d_atom_virial,
+              d_atype, d_source, index_width, d_edge_vec, d_destination_row_ptr,
+              d_source_row_ptr, d_source_order, d_spin, world, halo, nloc,
+              nall_nodes, edge_storage, stream));
 }
 
 bool DP_DeepSpinUsesCanonicalGraphInference(DP_DeepSpin* dp) {
   try {
     return dp->dp.uses_canonical_graph_inference();
+  } catch (deepmd::deepmd_exception& ex) {
+    dp->exception = std::string(ex.what());
+    return false;
+  }
+}
+
+bool DP_DeepSpinCanonicalGraphRequiresSourceCSR(DP_DeepSpin* dp) {
+  try {
+    return dp->dp.canonical_graph_requires_source_csr();
+  } catch (deepmd::deepmd_exception& ex) {
+    dp->exception = std::string(ex.what());
+    return false;
+  }
+}
+
+bool DP_DeepSpinCanonicalGraphRequiresHalo(DP_DeepSpin* dp) {
+  try {
+    return dp->dp.canonical_graph_requires_halo();
   } catch (deepmd::deepmd_exception& ex) {
     dp->exception = std::string(ex.what());
     return false;
@@ -2488,8 +2707,8 @@ void DP_DeepPotModelDeviCompute3(DP_DeepPotModelDevi* dp,
                                  double* atomic_energy,
                                  double* atomic_virial) {
   DP_DeepPotModelDeviCompute_variant<double>(
-      dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy, force,
-      virial, atomic_energy, atomic_virial, charge_spin);
+      dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy,
+      force, virial, atomic_energy, atomic_virial, charge_spin);
 }
 
 void DP_DeepPotModelDeviComputef3(DP_DeepPotModelDevi* dp,
@@ -2508,8 +2727,8 @@ void DP_DeepPotModelDeviComputef3(DP_DeepPotModelDevi* dp,
                                   float* atomic_energy,
                                   float* atomic_virial) {
   DP_DeepPotModelDeviCompute_variant<float>(
-      dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy, force,
-      virial, atomic_energy, atomic_virial, charge_spin);
+      dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy,
+      force, virial, atomic_energy, atomic_virial, charge_spin);
 }
 
 void DP_DeepPotModelDeviComputeNList3(DP_DeepPotModelDevi* dp,
@@ -2581,8 +2800,8 @@ void DP_DeepSpinModelDeviComputeNListf2(DP_DeepSpinModelDevi* dp,
                                         float* atomic_virial) {
   DP_DeepSpinModelDeviComputeNList_variant<float>(
       dp, nframes, natoms, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, force_mag, virial, atomic_energy, atomic_virial);
+      uparam, aparam, energy, force, force_mag, virial, atomic_energy,
+      atomic_virial);
 }
 
 // charge_spin-aware spin model deviation variants (version 3): same as the
@@ -2606,8 +2825,9 @@ void DP_DeepSpinModelDeviCompute3(DP_DeepSpinModelDevi* dp,
                                   double* atomic_energy,
                                   double* atomic_virial) {
   DP_DeepSpinModelDeviCompute_variant<double>(
-      dp, nframes, natoms, coord, spin, atype, cell, fparam, aparam, uparam, energy,
-      force, force_mag, virial, atomic_energy, atomic_virial, charge_spin);
+      dp, nframes, natoms, coord, spin, atype, cell, fparam, aparam, uparam,
+      energy, force, force_mag, virial, atomic_energy, atomic_virial,
+      charge_spin);
 }
 
 void DP_DeepSpinModelDeviComputef3(DP_DeepSpinModelDevi* dp,
@@ -2628,8 +2848,9 @@ void DP_DeepSpinModelDeviComputef3(DP_DeepSpinModelDevi* dp,
                                    float* atomic_energy,
                                    float* atomic_virial) {
   DP_DeepSpinModelDeviCompute_variant<float>(
-      dp, nframes, natoms, coord, spin, atype, cell, fparam, aparam, uparam, energy,
-      force, force_mag, virial, atomic_energy, atomic_virial, charge_spin);
+      dp, nframes, natoms, coord, spin, atype, cell, fparam, aparam, uparam,
+      energy, force, force_mag, virial, atomic_energy, atomic_virial,
+      charge_spin);
 }
 
 void DP_DeepSpinModelDeviComputeNList3(DP_DeepSpinModelDevi* dp,
@@ -2654,9 +2875,8 @@ void DP_DeepSpinModelDeviComputeNList3(DP_DeepSpinModelDevi* dp,
                                        double* atomic_virial) {
   DP_DeepSpinModelDeviComputeNList_variant<double>(
       dp, nframes, natoms, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, force_mag, virial, atomic_energy, atomic_virial,
-      charge_spin);
+      uparam, aparam, energy, force, force_mag, virial, atomic_energy,
+      atomic_virial, charge_spin);
 }
 
 void DP_DeepSpinModelDeviComputeNListf3(DP_DeepSpinModelDevi* dp,
@@ -2681,9 +2901,8 @@ void DP_DeepSpinModelDeviComputeNListf3(DP_DeepSpinModelDevi* dp,
                                         float* atomic_virial) {
   DP_DeepSpinModelDeviComputeNList_variant<float>(
       dp, nframes, natoms, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-      uparam,
-      aparam, energy, force, force_mag, virial, atomic_energy, atomic_virial,
-      charge_spin);
+      uparam, aparam, energy, force, force_mag, virial, atomic_energy,
+      atomic_virial, charge_spin);
 }
 
 // base model methods
@@ -2878,6 +3097,15 @@ int DP_DeepPotModelDeviGetDimAParam(DP_DeepPotModelDevi* dp) {
 
 int DP_DeepPotModelDeviGetDimChgSpin(DP_DeepPotModelDevi* dp) {
   return dp->dp.dim_chg_spin();
+}
+
+bool DP_DeepPotModelDeviHasLongRange(DP_DeepPotModelDevi* dp) {
+  try {
+    return dp->dp.has_long_range();
+  } catch (deepmd::deepmd_exception& ex) {
+    dp->exception = std::string(ex.what());
+    return false;
+  }
 }
 
 void DP_DeepPotModelDeviSetChargeSpin(DP_DeepPotModelDevi* dp,

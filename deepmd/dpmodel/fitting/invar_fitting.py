@@ -123,6 +123,10 @@ class InvarFitting(GeneralFitting):
     default_uparam: float, optional
         The default DFT+U parameter. If set, file `uparam.npy` should be included to provide the input uparams.
 
+    moe: dict, optional
+        Mixture of experts (MoE) of the fitting network: the weights of every layer
+        depend on the task of the model and on the element of the atom (see
+        :class:`~deepmd.dpmodel.fitting.general_fitting.GeneralFitting`).
     """
 
     def __init__(
@@ -155,6 +159,7 @@ class InvarFitting(GeneralFitting):
         default_fparam: list[float] | None = None,
         default_uparam: float | None = None,
         uparam_mode: str = "frame",
+        moe: dict[str, Any] | None = None,
     ) -> None:
         if tot_ener_zero:
             raise NotImplementedError("tot_ener_zero is not implemented")
@@ -204,6 +209,7 @@ class InvarFitting(GeneralFitting):
             default_fparam=default_fparam,
             default_uparam=default_uparam,
             uparam_mode=uparam_mode,
+            moe=moe,
         )
 
     def serialize(self) -> dict:
@@ -253,6 +259,8 @@ class InvarFitting(GeneralFitting):
         uparam: Array | None = None,
         aparam: Array | None = None,
         vacuum_descriptor: Array | None = None,
+        return_middle_output: bool = False,
+        condition: Any = None,
     ) -> dict[str, Array]:
         """Calculate the fitting.
 
@@ -280,6 +288,14 @@ class InvarFitting(GeneralFitting):
         vacuum_descriptor
             The descriptor of an isolated atom of every type, required by
             ``vacuum_ref``. shape: ntypes x nd
+        return_middle_output
+            Whether this call also returns the input of the output layer, the
+            activation after the last hidden layer, under the
+            ``middle_output`` key.
+        condition
+            Conditions of the frames of the atoms (see
+            :class:`~deepmd.dpmodel.utils.expert_route.ExpertCondition`),
+            which an MoE fitting reads.
 
         """
         return self._call_common(
@@ -292,4 +308,6 @@ class InvarFitting(GeneralFitting):
             uparam,
             aparam,
             vacuum_descriptor=vacuum_descriptor,
+            return_middle_output=return_middle_output,
+            condition=condition,
         )

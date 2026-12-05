@@ -30,9 +30,6 @@ import logging
 import os
 import tempfile
 import zipfile
-from copy import (
-    deepcopy,
-)
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -85,6 +82,9 @@ from deepmd.utils.bridging import (
 from deepmd.utils.model_branch_dict import (
     get_model_dict,
 )
+from deepmd.utils.pt_checkpoint import (
+    select_checkpoint_head,
+)
 
 log = logging.getLogger(__name__)
 
@@ -125,8 +125,7 @@ def _strip_shape_assertions(graph_module: torch.nn.Module) -> None:
 
     SeZM lower inputs intentionally keep extended-atom and local-atom axes
     independent: regular exports pass ghost coordinates through ``coord`` while
-    ``atype`` remains local-only, and spin exports slice both ``nall`` and
-    ``nloc`` after virtual atom expansion. ``torch.export`` may turn these valid
+    ``atype`` remains local-only. ``torch.export`` may turn these valid
     dynamic cases into deferred ``Ne(nall, nloc)`` assertions.
     """
     graph = graph_module.graph
@@ -226,17 +225,8 @@ def _select_model_head(
             f"No head or alias named {head!r} in model. Available heads are: {model_keys}."
         )
 
-    branch = model_alias_dict[head]
-    branch_params = deepcopy(params["model_dict"][branch])
-    branch_state: dict[str, Any] = {
-        "_extra_state": deepcopy(state_dict.get("_extra_state", {})),
-    }
-    branch_state["_extra_state"]["model_params"] = branch_params
-    prefix = f"model.{branch}."
-    for key, value in state_dict.items():
-        if key.startswith(prefix):
-            branch_state[key.replace(prefix, "model.Default.")] = value
-    return branch_state, branch_params
+    branch_state = select_checkpoint_head(state_dict, model_alias_dict[head])
+    return branch_state, branch_state["_extra_state"]["model_params"]
 
 
 def _to_py_list(value: Any) -> Any:
@@ -503,11 +493,8 @@ def _make_sample_inputs(
 ) -> tuple[torch.Tensor | None, ...]:
     """Build representative ``forward_common_lower`` inputs for tracing.
 
-    Three lower ABIs are produced, selected by ``model.export_lower_input_kind()``
-    and whether the model carries spin:
+    The edge-schema inputs depend on whether the model carries spin:
 
-    - virtual spin (``nlist``): the DeepSpin extended-input signature, since the
-      graph expands virtual atoms internally;
     - native spin (``edge_vec``): the energy edge schema plus the owned-atom
       spins (the first ``nloc`` extended rows, where ``mapping`` is identity);
     - energy (``edge_vec``): the plain single-domain edge schema.
@@ -523,18 +510,6 @@ def _make_sample_inputs(
         aparam,
         charge_spin,
     ) = _build_sample_extended(model, nframes, nloc, device, has_spin)
-    if has_spin and model.export_lower_input_kind() == "nlist":
-        return (
-            ext_coord,
-            ext_atype,
-            ext_spin,
-            nlist_t,
-            mapping_t,
-            fparam,
-            uparam,
-            aparam,
-            charge_spin,
-        )
     formatted_nlist: torch.Tensor = model.format_nlist(ext_coord, ext_atype, nlist_t)
     edge_schema = edge_schema_from_extended(
         ext_coord,
@@ -543,6 +518,7 @@ def _make_sample_inputs(
         mapping_t,
     )
     if has_spin:
+        # Local spins have a frame stride independent of ghost storage.
         return (
             edge_schema.coord,
             edge_schema.atype,
@@ -550,8 +526,9 @@ def _make_sample_inputs(
             edge_schema.edge_vec,
             edge_schema.edge_scatter_index,
             edge_schema.edge_mask,
-            ext_spin[:, :nloc],
+            ext_spin[:, :nloc].contiguous(),
             fparam,
+            uparam,
             aparam,
             charge_spin,
         )
@@ -646,7 +623,15 @@ def _make_comm_sample_inputs(
     )
     comm_tensors = _make_edge_comm_tensors(mapping_t, nloc, device)
     if has_spin:
-        return (*edge_inputs, ext_spin, fparam, uparam, aparam, charge_spin, *comm_tensors)
+        return (
+            *edge_inputs,
+            ext_spin,
+            fparam,
+            uparam,
+            aparam,
+            charge_spin,
+            *comm_tensors,
+        )
     return (*edge_inputs, fparam, uparam, aparam, charge_spin, *comm_tensors)
 
 
@@ -695,40 +680,12 @@ def _build_dynamic_shapes(
 ) -> tuple:
     """Build positional dynamic-shape constraints for the traced lower input.
 
-    The lower ABI is recovered from the sample structure: a floating-point
-    tensor at index 2 is the extended spin of the deepspin-scheme nlist contract,
-    while an integer ``edge_index`` there marks the edge contract. A native-spin
-    edge sample carries the extra per-local-atom spin tensor, giving it ten
-    positional entries against the energy contract's nine.
+    A native-spin edge sample carries the extra per-local-atom spin tensor,
+    giving it eleven positional entries against the energy contract's ten.
     """
     nframes_dim = torch.export.Dim("nframes", min=1)
     nloc_dim = torch.export.Dim("nloc", min=1)
     nedge_dim = torch.export.Dim("nedge", min=2)
-    is_nlist_spin = (
-        len(sample_inputs) >= 3
-        and sample_inputs[2] is not None
-        and sample_inputs[2].is_floating_point()
-    )
-    if is_nlist_spin:
-        nall_dim = torch.export.Dim("nall", min=4)
-        fparam = sample_inputs[5]
-        uparam = sample_inputs[6]
-        aparam = sample_inputs[7]
-        charge_spin = sample_inputs[8] if len(sample_inputs) == 9 else None
-        shapes = (
-            {0: nframes_dim, 1: nall_dim},  # extended_coord
-            {0: nframes_dim, 1: nall_dim},  # extended_atype
-            {0: nframes_dim, 1: nall_dim},  # extended_spin
-            {0: nframes_dim, 1: nloc_dim},  # nlist
-            {0: nframes_dim, 1: nall_dim},  # mapping
-            {0: nframes_dim} if fparam is not None else None,
-            {0: nframes_dim} if uparam is not None else None,
-            {0: nframes_dim, 1: nloc_dim} if aparam is not None else None,
-        )
-        if len(sample_inputs) == 9:
-            shapes = (*shapes, {0: nframes_dim} if charge_spin is not None else None)
-        return shapes
-
     nall_dim = torch.export.Dim("nall", min=1)
     edge_shapes = (
         {0: nframes_dim, 1: nall_dim},  # extended_coord: (nframes, nall, 3)
@@ -739,23 +696,26 @@ def _build_dynamic_shapes(
         {0: nedge_dim},  # edge_mask
     )
     # Native-spin edge contract: extra per-local-atom spin leaf at index 6.
-    is_native_spin = len(sample_inputs) == 10
+    is_native_spin = len(sample_inputs) == 11
     if is_native_spin:
-        fparam, aparam, charge_spin = (
+        fparam, uparam, aparam, charge_spin = (
             sample_inputs[7],
             sample_inputs[8],
             sample_inputs[9],
+            sample_inputs[10],
         )
         return (
             *edge_shapes,
             {0: nframes_dim, 1: nloc_dim},  # spin: (nframes, nloc, 3)
             {0: nframes_dim} if fparam is not None else None,
+            {0: nframes_dim} if uparam is not None else None,
             {0: nframes_dim, 1: nloc_dim} if aparam is not None else None,
             {0: nframes_dim} if charge_spin is not None else None,
         )
     fparam = sample_inputs[6]
-    aparam = sample_inputs[7]
-    charge_spin = sample_inputs[8] if len(sample_inputs) == 9 else None
+    uparam = sample_inputs[7]
+    aparam = sample_inputs[8]
+    charge_spin = sample_inputs[9] if len(sample_inputs) == 10 else None
     shapes = (
         *edge_shapes,
         {0: nframes_dim} if fparam is not None else None,
@@ -777,7 +737,7 @@ def _build_with_comm_dynamic_shapes(
     static: ``nswap`` is fixed at LAMMPS init and the graph carries no variation
     across its value (``border_op`` is opaque to the exported program). The
     native spin contract inserts the extended (nall) spin after ``edge_mask``,
-    giving 19 positional entries against the energy contract's 18.
+    giving 20 positional entries against the energy contract's 19.
     """
     nall_dim = torch.export.Dim("nall", min=1)
     nloc_dim = torch.export.Dim("nloc", min=1)
@@ -791,24 +751,27 @@ def _build_with_comm_dynamic_shapes(
         {1: nedge_dim},  # edge_scatter_index: (2, nedge)
         {0: nedge_dim},  # edge_mask: (nedge,)
     )
-    is_native_spin = len(sample_inputs) == 19
+    is_native_spin = len(sample_inputs) == 20
     if is_native_spin:
-        fparam, aparam, charge_spin = (
+        fparam, uparam, aparam, charge_spin = (
             sample_inputs[8],
             sample_inputs[9],
             sample_inputs[10],
+            sample_inputs[11],
         )
         base = (
             *edge_base,
             {1: nall_dim},  # spin: (1, nall, 3)
             None if fparam is None else {},  # fparam: (1, ndf) static
+            None if uparam is None else {},  # uparam: (1, nup) static
             None if aparam is None else {1: nloc_dim},  # aparam: (1, nloc, nda)
             None if charge_spin is None else {},  # charge_spin: (1, nchg) static
         )
         return (*base, *((None,) * 8))
     fparam = sample_inputs[7]
-    aparam = sample_inputs[8]
-    charge_spin = sample_inputs[9]
+    uparam = sample_inputs[8]
+    aparam = sample_inputs[9]
+    charge_spin = sample_inputs[10]
     base = (
         *edge_base,
         None if fparam is None else {},  # fparam: (1, ndf) static
@@ -935,6 +898,7 @@ def freeze_sezm_to_pt2(
     device: torch.device | None = None,
     head: str | None = None,
     atomic_virial: bool = True,
+    with_comm: bool = True,
 ) -> None:
     """Freeze a SeZM checkpoint into an AOTInductor ``.pt2`` archive.
 
@@ -956,6 +920,9 @@ def freeze_sezm_to_pt2(
         default: the edge-force scatter assembles the per-atom virial as a
         free by-product of the single backward, so exporting it carries no
         compute cost.
+    with_comm
+        Whether to include a communication artifact when the model supports
+        cross-rank message passing. Disable for single-process inference.
 
     Notes
     -----
@@ -973,6 +940,7 @@ def freeze_sezm_to_pt2(
             target_device=target_device,
             head=head,
             atomic_virial=atomic_virial,
+            with_comm=with_comm,
         )
 
 
@@ -983,6 +951,7 @@ def _freeze_sezm_to_pt2(
     target_device: torch.device,
     head: str | None,
     atomic_virial: bool,
+    with_comm: bool,
 ) -> None:
     """Build one AOTInductor archive under an established kernel policy."""
     from torch._inductor import (
@@ -1054,8 +1023,7 @@ def _freeze_sezm_to_pt2(
     )
 
     # Each model's exportable signature matches its sample tuple positionally
-    # (energy / native-spin edge ABI, or virtual-spin nlist ABI), so a single
-    # splat covers all three contracts.
+    # (energy or native-spin edge ABI).
     log.info("Tracing the lower graph on CPU (make_fx)...")
     traced = model.forward_common_lower_exportable(*sample_inputs_cpu)
 
@@ -1098,17 +1066,16 @@ def _freeze_sezm_to_pt2(
 
     # Second artifact: the LAMMPS multi-rank with-comm graph. It threads the
     # eight border_op communication tensors so cross-rank ghost features are
-    # exchanged between interaction blocks. Gated on the edge_vec lower contract
-    # (energy and native spin), so virtual spin (nlist interface) is excluded
-    # and falls back to single-rank. Bridging models DO take this path: they
-    # report supports_edge_parallel()=True since the Source Freeze Propagation
-    # gate's per-node partials are completed across ranks by
-    # DescrptSeZM._gate_partial_exchange (issue #5906).
-    with_comm = (
-        model.export_lower_input_kind() == "edge_vec" and model.supports_edge_parallel()
+    # exchanged between interaction blocks. Bridged models take this path as
+    # well: the contact clamp acts on each edge alone and the analytical term
+    # reads the extended types, so neither needs a cross-rank exchange.
+    has_comm_artifact = (
+        with_comm
+        and model.export_lower_input_kind() == "edge_vec"
+        and model.supports_edge_parallel()
     )
     with_comm_bytes: bytes | None = None
-    if with_comm:
+    if has_comm_artifact:
         log.info(
             "Compiling the parallel with-comm artifact (second AOTInductor "
             "compilation)..."
@@ -1124,7 +1091,7 @@ def _freeze_sezm_to_pt2(
         output_keys=output_keys,
         is_spin=is_spin,
         do_atomic_virial=atomic_virial,
-        has_comm_artifact=with_comm,
+        has_comm_artifact=has_comm_artifact,
     )
     with zipfile.ZipFile(out_path_str, "a") as zf:
         zf.writestr("model/extra/metadata.json", json.dumps(metadata))

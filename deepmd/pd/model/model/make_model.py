@@ -153,8 +153,6 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type[BaseModel]:
                 frame parameter. nf x ndf
             aparam
                 atomic parameter. nf x nloc x nda
-            uparam
-                DFT+U parameter. nf x dim_uparam
             do_atomic_virial
                 If calculate the atomic virial.
             charge_spin
@@ -234,6 +232,7 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type[BaseModel]:
             self,
             merged: list[dict] | Callable[[], list[dict]],
             bias_adjust_mode: str = "change-by-statistic",
+            preset_out_bias: dict | None = None,
         ) -> None:
             """Change the output bias of atomic model according to the input data and the pretrained model.
 
@@ -251,10 +250,16 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type[BaseModel]:
                 'change-by-statistic' : perform predictions on labels of target dataset,
                         and do least square on the errors to obtain the target shift as bias.
                 'set-by-statistic' : directly use the statistic output bias in the target dataset.
+            preset_out_bias : dict, optional
+                Per-call preset override. Omit to use the configured preset;
+                pass an empty dict to fit without fixing preset outputs.
+                Non-finite stored cells covered by the checkpoint preset are
+                recovered before residual fitting; finite values are retained.
             """
             self.atomic_model.change_out_bias(
                 merged,
                 bias_adjust_mode=bias_adjust_mode,
+                preset_out_bias=preset_out_bias,
             )
 
         def forward_common_lower(
@@ -289,8 +294,6 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type[BaseModel]:
                 frame parameter. nf x ndf
             aparam
                 atomic parameter. nf x nloc x nda
-            uparam
-                DFT+U parameter. nf x dim_uparam
             do_atomic_virial
                 whether calculate atomic virial.
             comm_dict
@@ -573,6 +576,7 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type[BaseModel]:
         def get_default_chg_spin(self) -> paddle.Tensor | None:
             """Get the default charge_spin values."""
             return self.atomic_model.get_default_chg_spin()
+
         def get_dim_uparam(self) -> int:
             """Get the number (dimension) of DFT+U parameters of this atomic model."""
             return self.atomic_model.get_dim_uparam()

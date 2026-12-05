@@ -55,6 +55,7 @@ class EnergyFittingNet(InvarFitting):
         default_fparam: list | None = None,
         default_uparam: float | None = None,
         uparam_mode: str = "frame",
+        moe: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             var_name="energy",
@@ -84,6 +85,7 @@ class EnergyFittingNet(InvarFitting):
             seed=seed,
             default_fparam=default_fparam,
             default_uparam=default_uparam,
+            moe=moe,
         )
 
     @classmethod

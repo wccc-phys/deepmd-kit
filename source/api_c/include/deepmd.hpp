@@ -163,8 +163,8 @@ inline void _DP_DeepSpinCompute<double>(DP_DeepSpin* dp,
                         virial, atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinCompute2(dp, nframes, natom, coord, spin, atype, cell, fparam,
-                        uparam, aparam, energy, force, force_mag, virial, atomic_energy,
-                        atomic_virial);
+                        uparam, aparam, energy, force, force_mag, virial,
+                        atomic_energy, atomic_virial);
   }
 }
 
@@ -211,7 +211,7 @@ inline void _DP_DeepPotComputeNList(DP_DeepPot* dp,
                                     const FPTYPE* uparam,
                                     const FPTYPE* aparam,
                                     const FPTYPE* charge_spin,
-                                                                        double* energy,
+                                    double* energy,
                                     FPTYPE* force,
                                     FPTYPE* virial,
                                     FPTYPE* atomic_energy,
@@ -327,12 +327,12 @@ inline void _DP_DeepSpinComputeNList<double>(DP_DeepSpin* dp,
     DP_DeepSpinComputeNList3(dp, nframes, natom, coord, spin, atype, cell,
                              nghost, nlist, ago, fparam, aparam, uparam,
                              charge_spin, energy, force, force_mag, virial,
-                             atomic_energy,
-                             atomic_virial);
+                             atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinComputeNList2(dp, nframes, natom, coord, spin, atype, cell,
-                             nghost, nlist, ago, fparam, uparam, aparam, energy, force,
-                             force_mag, virial, atomic_energy, atomic_virial);
+                             nghost, nlist, ago, fparam, uparam, aparam, energy,
+                             force, force_mag, virial, atomic_energy,
+                             atomic_virial);
   }
 }
 
@@ -361,12 +361,12 @@ inline void _DP_DeepSpinComputeNList<float>(DP_DeepSpin* dp,
     DP_DeepSpinComputeNListf3(dp, nframes, natom, coord, spin, atype, cell,
                               nghost, nlist, ago, fparam, aparam, uparam,
                               charge_spin, energy, force, force_mag, virial,
-                              atomic_energy,
-                              atomic_virial);
+                              atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinComputeNListf2(dp, nframes, natom, coord, spin, atype, cell,
-                              nghost, nlist, ago, fparam, uparam, aparam, energy, force,
-                              force_mag, virial, atomic_energy, atomic_virial);
+                              nghost, nlist, ago, fparam, uparam, aparam,
+                              energy, force, force_mag, virial, atomic_energy,
+                              atomic_virial);
   }
 }
 
@@ -459,8 +459,7 @@ inline void _DP_DeepPotModelDeviCompute<double>(DP_DeepPotModelDevi* dp,
                                                 double* atomic_virial) {
   if (charge_spin) {
     DP_DeepPotModelDeviCompute3(dp, 1, natom, coord, atype, cell, fparam,
-                                uparam,
-                                aparam, charge_spin, energy, force,
+                                uparam, aparam, charge_spin, energy, force,
                                 virial, atomic_energy, atomic_virial);
   } else {
     DP_DeepPotModelDeviCompute2(dp, 1, natom, coord, atype, cell, fparam,
@@ -486,8 +485,7 @@ inline void _DP_DeepPotModelDeviCompute<float>(DP_DeepPotModelDevi* dp,
                                                float* atomic_virial) {
   if (charge_spin) {
     DP_DeepPotModelDeviComputef3(dp, 1, natom, coord, atype, cell, fparam,
-                                 uparam,
-                                 aparam, charge_spin, energy, force,
+                                 uparam, aparam, charge_spin, energy, force,
                                  virial, atomic_energy, atomic_virial);
   } else {
     DP_DeepPotModelDeviComputef2(dp, 1, natom, coord, atype, cell, fparam,
@@ -507,7 +505,7 @@ inline void _DP_DeepSpinModelDeviCompute(DP_DeepSpinModelDevi* dp,
                                          const FPTYPE* uparam,
                                          const FPTYPE* aparam,
                                          const FPTYPE* charge_spin,
-                                                                                  double* energy,
+                                         double* energy,
                                          FPTYPE* force,
                                          FPTYPE* force_mag,
                                          FPTYPE* virial,
@@ -535,13 +533,13 @@ inline void _DP_DeepSpinModelDeviCompute<double>(DP_DeepSpinModelDevi* dp,
   // charge/spin embedding still work against an older libdeepmd_c.
   if (charge_spin) {
     DP_DeepSpinModelDeviCompute3(dp, 1, natom, coord, spin, atype, cell, fparam,
-                                 uparam,
-                                 aparam, charge_spin, energy, force, force_mag,
-                                 virial, atomic_energy, atomic_virial);
+                                 uparam, aparam, charge_spin, energy, force,
+                                 force_mag, virial, atomic_energy,
+                                 atomic_virial);
   } else {
-    DP_DeepSpinModelDeviCompute2(dp, 1, natom, coord, spin, atype, cell,
-                                 fparam, aparam, uparam, energy, force,
-                                 force_mag, virial, atomic_energy, atomic_virial);
+    DP_DeepSpinModelDeviCompute2(dp, 1, natom, coord, spin, atype, cell, fparam,
+                                 aparam, uparam, energy, force, force_mag,
+                                 virial, atomic_energy, atomic_virial);
   }
 }
 
@@ -556,22 +554,21 @@ inline void _DP_DeepSpinModelDeviCompute<float>(DP_DeepSpinModelDevi* dp,
                                                 const float* uparam,
                                                 const float* aparam,
                                                 const float* charge_spin,
-                                                                                                double* energy,
+                                                double* energy,
                                                 float* force,
                                                 float* force_mag,
                                                 float* virial,
                                                 float* atomic_energy,
                                                 float* atomic_virial) {
   if (charge_spin) {
-    DP_DeepSpinModelDeviComputef3(
-        dp, 1, natom, coord, spin, atype, cell, fparam, uparam, aparam,
-        charge_spin, energy, force, force_mag, virial, atomic_energy,
-        atomic_virial);
-  } else {
-    DP_DeepSpinModelDeviComputef2(dp, 1, natom, coord, spin, atype, cell,
-                                  fparam, uparam, aparam, energy, force,
-                                  force_mag, virial, atomic_energy,
+    DP_DeepSpinModelDeviComputef3(dp, 1, natom, coord, spin, atype, cell,
+                                  fparam, uparam, aparam, charge_spin, energy,
+                                  force, force_mag, virial, atomic_energy,
                                   atomic_virial);
+  } else {
+    DP_DeepSpinModelDeviComputef2(
+        dp, 1, natom, coord, spin, atype, cell, fparam, uparam, aparam, energy,
+        force, force_mag, virial, atomic_energy, atomic_virial);
   }
 }
 
@@ -695,15 +692,15 @@ inline void _DP_DeepSpinModelDeviComputeNList<double>(DP_DeepSpinModelDevi* dp,
                                                       double* atomic_energy,
                                                       double* atomic_virial) {
   if (charge_spin) {
-    DP_DeepSpinModelDeviComputeNList3(dp, 1, natom, coord, spin, atype, cell,
-                                      nghost, nlist, ago, fparam, uparam, aparam,
-                                      charge_spin, energy, force, force_mag,
-                                      virial, atomic_energy, atomic_virial);
-  } else {
-    DP_DeepSpinModelDeviComputeNList2(
+    DP_DeepSpinModelDeviComputeNList3(
         dp, 1, natom, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-        aparam, uparam, energy, force, force_mag, virial, atomic_energy,
-        atomic_virial);
+        uparam, aparam, charge_spin, energy, force, force_mag, virial,
+        atomic_energy, atomic_virial);
+  } else {
+    DP_DeepSpinModelDeviComputeNList2(dp, 1, natom, coord, spin, atype, cell,
+                                      nghost, nlist, ago, fparam, aparam,
+                                      uparam, energy, force, force_mag, virial,
+                                      atomic_energy, atomic_virial);
   }
 }
 template <>
@@ -720,22 +717,22 @@ inline void _DP_DeepSpinModelDeviComputeNList<float>(DP_DeepSpinModelDevi* dp,
                                                      const float* uparam,
                                                      const float* aparam,
                                                      const float* charge_spin,
-                                                                                                          double* energy,
+                                                     double* energy,
                                                      float* force,
                                                      float* force_mag,
                                                      float* virial,
                                                      float* atomic_energy,
                                                      float* atomic_virial) {
   if (charge_spin) {
-    DP_DeepSpinModelDeviComputeNListf3(dp, 1, natom, coord, spin, atype, cell,
-                                       nghost, nlist, ago, fparam, uparam, aparam,
-                                       charge_spin, energy, force, force_mag,
-                                       virial, atomic_energy, atomic_virial);
-  } else {
-    DP_DeepSpinModelDeviComputeNListf2(
+    DP_DeepSpinModelDeviComputeNListf3(
         dp, 1, natom, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-        uparam, aparam, energy, force, force_mag, virial, atomic_energy,
-        atomic_virial);
+        uparam, aparam, charge_spin, energy, force, force_mag, virial,
+        atomic_energy, atomic_virial);
+  } else {
+    DP_DeepSpinModelDeviComputeNListf2(dp, 1, natom, coord, spin, atype, cell,
+                                       nghost, nlist, ago, fparam, uparam,
+                                       aparam, energy, force, force_mag, virial,
+                                       atomic_energy, atomic_virial);
   }
 }
 
@@ -1413,24 +1410,75 @@ class DeepPot : public DeepBaseModel {
 
   /**
    * @brief Evaluate a compact canonical graph on the model device.
+   *
+   * ``d_virial`` may be null when the virial is not requested.
+   * ``d_atom_virial`` may be null, and then so may the source CSR unless
+   * canonical_graph_requires_source_csr() holds. ``d_coord`` holds the node
+   * positions, ``world`` the MPI communicator of a system on several ranks
+   * and ``box`` the cell of a periodic system, which a model with a
+   * long-range module reads (has_long_range()). ``halo`` is the halo exchange
+   * of a node set with halo nodes, which a model with further message-passing
+   * blocks reads (canonical_graph_requires_halo()) with ``world``. A null
+   * pointer omits any of them for a model that does not read it. A non-null
+   * ``stream`` is the caller's accelerator stream on the model device. The
+   * arguments have the semantics of DP_DPA4ComputeCanonicalGraphGPU2.
    */
   void compute_canonical_graph_gpu(double* d_atom_energy,
                                    double* d_force,
+                                   double* d_virial,
                                    double* d_atom_virial,
                                    const int64_t* d_atype,
-                                   const uint32_t* d_source,
+                                   const void* d_source,
+                                   DP_CanonicalIndexWidth index_width,
                                    const float* d_edge_vec,
                                    const int64_t* d_destination_row_ptr,
                                    const int64_t* d_source_row_ptr,
-                                   const uint32_t* d_source_order,
-                                   const int nloc,
-                                   const int nall_nodes,
-                                   const int64_t edge_storage) {
-    DP_DeepPotComputeCanonicalGraphGPU(
-        dp, d_atom_energy, d_force, d_atom_virial, d_atype, d_source,
-        d_edge_vec, d_destination_row_ptr, d_source_row_ptr, d_source_order,
-        nloc, nall_nodes, edge_storage);
+                                   const int64_t* d_source_order,
+                                   const double* d_coord,
+                                   void* world,
+                                   const DP_HaloExchange* halo,
+                                   const double* box,
+                                   const int64_t nloc,
+                                   const int64_t nall_nodes,
+                                   const int64_t edge_storage,
+                                   void* stream = nullptr) {
+    DP_DPA4ComputeCanonicalGraphGPU2(
+        dp, d_atom_energy, d_force, d_virial, d_atom_virial, d_atype, d_source,
+        index_width, d_edge_vec, d_destination_row_ptr, d_source_row_ptr,
+        d_source_order, d_coord, world, halo, box, nloc, nall_nodes,
+        edge_storage, stream);
     DP_CHECK_OK(DP_DeepPotCheckOK, dp);
+  }
+
+  /**
+   * @brief Query whether every compact canonical evaluation reads the source
+   * CSR.
+   */
+  bool canonical_graph_requires_source_csr() const {
+    const bool result = DP_DeepPotCanonicalGraphRequiresSourceCSR(dp);
+    DP_CHECK_OK(DP_DeepPotCheckOK, dp);
+    return result;
+  }
+
+  /**
+   * @brief Query whether a compact canonical evaluation of a node set with
+   * halo nodes requires its halo exchange; see
+   * DP_DeepPotCanonicalGraphRequiresHalo.
+   */
+  bool canonical_graph_requires_halo() const {
+    const bool result = DP_DeepPotCanonicalGraphRequiresHalo(dp);
+    DP_CHECK_OK(DP_DeepPotCheckOK, dp);
+    return result;
+  }
+
+  /**
+   * @brief Query whether the model carries a long-range module, which
+   * evaluates complete systems; see DP_DeepPotHasLongRange.
+   */
+  bool has_long_range() const {
+    const bool result = DP_DeepPotHasLongRange(dp);
+    DP_CHECK_OK(DP_DeepPotCheckOK, dp);
+    return result;
   }
 
   /**
@@ -1999,26 +2047,41 @@ class DeepSpin : public DeepBaseModel {
    * @brief Evaluate a compact canonical graph on the model device.
    *
    * Graph, moment, and output pointers reside on the model device; the halo
-   * rows of the moment carry their owner's value.
+   * rows of the moment carry their owner's value. ``d_virial`` may be null
+   * when the virial is not requested. ``d_atom_virial`` may be null, and then
+   * so may the source CSR unless canonical_graph_requires_source_csr()
+   * holds. ``world`` and ``halo`` are the MPI communicator
+   * of a system on several ranks and the halo exchange of a node set with
+   * halo nodes, which a model with further message-passing blocks reads
+   * (canonical_graph_requires_halo()); a null pointer omits either for a
+   * model that does not read it. A non-null ``stream`` is the caller's
+   * accelerator stream on the model device, with the semantics of
+   * DP_DPA4ComputeCanonicalGraphGPU2.
    */
   void compute_canonical_graph_gpu(double* d_atom_energy,
                                    double* d_force,
                                    double* d_force_mag,
+                                   double* d_virial,
                                    double* d_atom_virial,
                                    const int64_t* d_atype,
-                                   const uint32_t* d_source,
+                                   const void* d_source,
+                                   DP_CanonicalIndexWidth index_width,
                                    const float* d_edge_vec,
                                    const int64_t* d_destination_row_ptr,
                                    const int64_t* d_source_row_ptr,
-                                   const uint32_t* d_source_order,
+                                   const int64_t* d_source_order,
                                    const float* d_spin,
-                                   const int nloc,
-                                   const int nall_nodes,
-                                   const int64_t edge_storage) {
-    DP_DeepSpinComputeCanonicalGraphGPU(
-        dp, d_atom_energy, d_force, d_force_mag, d_atom_virial, d_atype,
-        d_source, d_edge_vec, d_destination_row_ptr, d_source_row_ptr,
-        d_source_order, d_spin, nloc, nall_nodes, edge_storage);
+                                   void* world,
+                                   const DP_HaloExchange* halo,
+                                   const int64_t nloc,
+                                   const int64_t nall_nodes,
+                                   const int64_t edge_storage,
+                                   void* stream = nullptr) {
+    DP_DPA4SpinComputeCanonicalGraphGPU2(
+        dp, d_atom_energy, d_force, d_force_mag, d_virial, d_atom_virial,
+        d_atype, d_source, index_width, d_edge_vec, d_destination_row_ptr,
+        d_source_row_ptr, d_source_order, d_spin, world, halo, nloc, nall_nodes,
+        edge_storage, stream);
     DP_CHECK_OK(DP_DeepSpinCheckOK, dp);
   }
 
@@ -2027,6 +2090,27 @@ class DeepSpin : public DeepBaseModel {
    */
   bool uses_canonical_graph_inference() const {
     const bool result = DP_DeepSpinUsesCanonicalGraphInference(dp);
+    DP_CHECK_OK(DP_DeepSpinCheckOK, dp);
+    return result;
+  }
+
+  /**
+   * @brief Query whether every compact canonical evaluation reads the source
+   * CSR; see DP_DeepSpinCanonicalGraphRequiresSourceCSR.
+   */
+  bool canonical_graph_requires_source_csr() const {
+    const bool result = DP_DeepSpinCanonicalGraphRequiresSourceCSR(dp);
+    DP_CHECK_OK(DP_DeepSpinCheckOK, dp);
+    return result;
+  }
+
+  /**
+   * @brief Query whether a compact canonical evaluation of a node set with
+   * halo nodes requires its halo exchange; see
+   * DP_DeepSpinCanonicalGraphRequiresHalo.
+   */
+  bool canonical_graph_requires_halo() const {
+    const bool result = DP_DeepSpinCanonicalGraphRequiresHalo(dp);
     DP_CHECK_OK(DP_DeepSpinCheckOK, dp);
     return result;
   }
@@ -2711,6 +2795,17 @@ class DeepPotModelDevi : public DeepBaseModelDevi {
   int dim_chg_spin() const {
     assert(dp);
     return dchgspin;
+  }
+
+  /**
+   * @brief Query whether any of the models carries a long-range module; see
+   * DP_DeepPotModelDeviHasLongRange.
+   **/
+  bool has_long_range() const {
+    assert(dp);
+    const bool result = DP_DeepPotModelDeviHasLongRange(dp);
+    DP_CHECK_OK(DP_DeepPotModelDeviCheckOK, dp);
+    return result;
   }
 
   /**

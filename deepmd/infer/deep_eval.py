@@ -30,6 +30,180 @@ if TYPE_CHECKING:
     import ase.neighborlist
 
 
+def _standardize_fparam_aparam(
+    fparam: np.ndarray | list | None,
+    aparam: np.ndarray | list | None,
+    nframes: int,
+    natoms: int,
+    dim_fparam: int,
+    dim_aparam: int,
+    *,
+    copy_shared: bool = True,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """Normalize documented parameter shorthand to frame-major arrays.
+
+    This normalization must happen before automatic batching. In particular,
+    an ``(natoms, dim_aparam)`` shared atomic parameter has an atom axis first;
+    a batcher would otherwise mistake that axis for frames and slice it.
+
+    Parameters
+    ----------
+    fparam : np.ndarray or list or None
+        Frame parameters in full ``(nframes, dim_fparam)`` form or shared
+        ``(dim_fparam,)`` shorthand.
+    aparam : np.ndarray or list or None
+        Atomic parameters in full ``(nframes, natoms, dim_aparam)`` form,
+        shared-per-atom ``(natoms, dim_aparam)`` shorthand, or shared-for-all
+        ``(dim_aparam,)`` shorthand.
+    nframes : int
+        Number of input frames.
+    natoms : int
+        Number of atoms in each frame.
+    dim_fparam : int
+        Number of frame-parameter components.
+    dim_aparam : int
+        Number of atomic-parameter components.
+    copy_shared : bool, default: True
+        Materialize shared inputs as writable arrays. If False, return
+        read-only broadcast views so compatible backends can slice batches
+        without allocating the shared parameters for the whole trajectory.
+
+    Returns
+    -------
+    normalized_fparam : np.ndarray or None
+        Frame parameters with shape ``(nframes, dim_fparam)`` when provided.
+    normalized_aparam : np.ndarray or None
+        Atomic parameters with shape ``(nframes, natoms, dim_aparam)`` when
+        provided. The public wrapper may subsequently flatten the last two
+        axes to preserve its historical backend ABI.
+    """
+    if fparam is not None:
+        fparam = np.asarray(fparam)
+        if fparam.size == nframes * dim_fparam:
+            fparam = fparam.reshape(nframes, dim_fparam)
+        elif fparam.size == dim_fparam:
+            fparam = np.broadcast_to(
+                fparam.reshape(1, dim_fparam), (nframes, dim_fparam)
+            )
+            if copy_shared:
+                fparam = fparam.copy()
+        else:
+            raise RuntimeError(
+                "got wrong size of frame param, should be either "
+                f"{nframes} x {dim_fparam} or {dim_fparam}"
+            )
+    if aparam is not None:
+        aparam = np.asarray(aparam)
+        if aparam.size == nframes * natoms * dim_aparam:
+            aparam = aparam.reshape(nframes, natoms, dim_aparam)
+        elif aparam.size == natoms * dim_aparam:
+            aparam = np.broadcast_to(
+                aparam.reshape(1, natoms, dim_aparam), (nframes, natoms, dim_aparam)
+            )
+            if copy_shared:
+                aparam = aparam.copy()
+        elif aparam.size == dim_aparam:
+            aparam = np.broadcast_to(
+                aparam.reshape(1, 1, dim_aparam), (nframes, natoms, dim_aparam)
+            )
+            if copy_shared:
+                aparam = aparam.copy()
+        else:
+            raise RuntimeError(
+                "got wrong size of atomic param, should be either "
+                f"{nframes} x {natoms} x {dim_aparam} or "
+                f"{natoms} x {dim_aparam} or {dim_aparam}"
+            )
+    return fparam, aparam
+
+
+def _standardize_uparam(
+    uparam: np.ndarray | list | None,
+    nframes: int,
+    natoms: int,
+    dim_uparam: int,
+    uparam_mode: str,
+    *,
+    copy_shared: bool = True,
+) -> np.ndarray | None:
+    """Normalize documented uparam shorthand to frame-major arrays.
+
+    Follows :func:`_standardize_fparam_aparam`: in ``frame`` mode the DFT+U
+    parameter is a frame-level input, so ``dim_uparam``-sized shorthand
+    expands like ``fparam``; in ``atomic`` mode it is a node-level input, so
+    the ``natoms * dim_uparam`` and ``dim_uparam`` shorthands expand like
+    ``aparam``. This normalization must happen before automatic batching, so
+    a shared ``(natoms, dim_uparam)`` atomic input is never mistaken for
+    frames.
+
+    Parameters
+    ----------
+    uparam : np.ndarray or list or None
+        DFT+U parameters. In frame mode: full ``(nframes, dim_uparam)`` form
+        or shared ``(dim_uparam,)`` shorthand. In atomic mode: full
+        ``(nframes, natoms, dim_uparam)`` form, shared-per-atom
+        ``(natoms, dim_uparam)`` shorthand, or shared-for-all
+        ``(dim_uparam,)`` shorthand.
+    nframes : int
+        Number of input frames.
+    natoms : int
+        Number of atoms in each frame.
+    dim_uparam : int
+        Number of DFT+U-parameter components.
+    uparam_mode : str
+        ``"atomic"`` for node-level inputs, anything else for frame-level.
+    copy_shared : bool, default: True
+        Materialize shared inputs as writable arrays. If False, return
+        read-only broadcast views so compatible backends can slice batches
+        without allocating the shared parameters for the whole trajectory.
+
+    Returns
+    -------
+    normalized_uparam : np.ndarray or None
+        DFT+U parameters with shape ``(nframes, dim_uparam)`` in frame mode
+        or ``(nframes, natoms, dim_uparam)`` in atomic mode when provided.
+    """
+    if uparam is not None:
+        uparam = np.asarray(uparam)
+        if uparam_mode == "atomic":
+            if uparam.size == nframes * natoms * dim_uparam:
+                uparam = uparam.reshape(nframes, natoms, dim_uparam)
+            elif uparam.size == natoms * dim_uparam:
+                uparam = np.broadcast_to(
+                    uparam.reshape(1, natoms, dim_uparam),
+                    (nframes, natoms, dim_uparam),
+                )
+                if copy_shared:
+                    uparam = uparam.copy()
+            elif uparam.size == dim_uparam:
+                uparam = np.broadcast_to(
+                    uparam.reshape(1, 1, dim_uparam), (nframes, natoms, dim_uparam)
+                )
+                if copy_shared:
+                    uparam = uparam.copy()
+            else:
+                raise RuntimeError(
+                    "got wrong size of frame param, should be either "
+                    f"{nframes} x {natoms} x {dim_uparam} or "
+                    f"{natoms} x {dim_uparam} or {dim_uparam}"
+                )
+        else:
+            if uparam.size == nframes * dim_uparam:
+                uparam = uparam.reshape(nframes, dim_uparam)
+            elif uparam.size == dim_uparam:
+                uparam = np.broadcast_to(
+                    uparam.reshape(1, dim_uparam), (nframes, dim_uparam)
+                )
+                if copy_shared:
+                    uparam = uparam.copy()
+            else:
+                raise RuntimeError(
+                    "got wrong size of frame param, should be either "
+                    f"{nframes} x {dim_uparam} or {dim_uparam}"
+                )
+    return uparam
+
+
 class DeepEvalBackend(ABC):
     """Low-level Deep Evaluator interface.
 
@@ -944,6 +1118,10 @@ class DeepEval(ABC):
             in which frames in a system may have different natoms_vec(s), with the same nloc.
         dtype
             Output dtype: ``"fp32"``, ``"fp64"``, or ``"native"``.
+        **kwargs
+            Keyword arguments of the backend, such as ``charge_spin``, the
+            frame-level charge and spin multiplicity of a charge-conditioned
+            model, of size nframes x 2.
 
         Returns
         -------
@@ -965,12 +1143,12 @@ class DeepEval(ABC):
             cells,
             atom_types,
             fparam,
-            uparam,
             aparam,
+            uparam,
             nframes,
             natoms,
         ) = self._standard_input(
-            coords, cells, atom_types, fparam, uparam, aparam, mixed_type
+            coords, cells, atom_types, fparam, aparam, uparam, mixed_type
         )
         return self.deep_eval.eval_embedding(
             coords,
@@ -1046,54 +1224,25 @@ class DeepEval(ABC):
         coords = coords.reshape(nframes, natoms, 3)
         if cells is not None:
             cells = cells.reshape(nframes, 3, 3)
-        if fparam is not None:
-            fdim = self.get_dim_fparam()
-            if fparam.size == nframes * fdim:
-                fparam = np.reshape(fparam, [nframes, fdim])
-            elif fparam.size == fdim:
-                fparam = np.tile(fparam.reshape([-1]), [nframes, 1])
-            else:
-                raise RuntimeError(
-                    f"got wrong size of frame param, should be either {nframes} x {fdim} or {fdim}"
-                )
+        fparam, aparam = _standardize_fparam_aparam(
+            fparam,
+            aparam,
+            nframes,
+            natoms,
+            self.get_dim_fparam(),
+            self.get_dim_aparam(),
+        )
         if aparam is not None:
-            fdim = self.get_dim_aparam()
-            if aparam.size == nframes * natoms * fdim:
-                aparam = np.reshape(aparam, [nframes, natoms * fdim])
-            elif aparam.size == natoms * fdim:
-                aparam = np.tile(aparam.reshape([-1]), [nframes, 1])
-            elif aparam.size == fdim:
-                aparam = np.tile(aparam.reshape([-1]), [nframes, natoms])
-            else:
-                raise RuntimeError(
-                    f"got wrong size of frame param, should be either {nframes} x {natoms} x {fdim} or {natoms} x {fdim} or {fdim}"
-                )
-        if uparam is not None:
-            fdim = self.get_dim_uparam()
-            uparam_mode = self.get_uparam_mode()
-            if uparam_mode == "atomic":
-                if uparam.size == nframes * natoms * fdim:
-                    uparam = np.reshape(uparam, [nframes, natoms, fdim])
-                elif uparam.size == natoms * fdim:
-                    uparam = np.tile(uparam.reshape([1, natoms, fdim]), [nframes, 1, 1])
-                elif uparam.size == fdim:
-                    uparam = np.tile(uparam.reshape([1, 1, fdim]), [nframes, natoms, 1])
-                else:
-                    raise RuntimeError(
-                        f"got wrong size of frame param, should be either "
-                        f"{nframes} x {natoms} x {fdim} or "
-                        f"{natoms} x {fdim} or {fdim}"
-                    )
-            else:
-                if uparam.size == nframes * fdim:
-                    uparam = np.reshape(uparam, [nframes, fdim])
-                elif uparam.size == fdim:
-                    uparam = np.tile(uparam.reshape([-1]), [nframes, 1])
-                else:
-                    raise RuntimeError(
-                        f"got wrong size of frame param, should be either "
-                        f"{nframes} x {fdim} or {fdim}"
-                    )
+            # Preserve the historical flattened backend ABI used by the public
+            # wrapper; backend adapters normalize it back to frame-major 3-D.
+            aparam = aparam.reshape(nframes, natoms * self.get_dim_aparam())
+        uparam = _standardize_uparam(
+            uparam,
+            nframes,
+            natoms,
+            self.get_dim_uparam(),
+            self.get_uparam_mode(),
+        )
         return coords, cells, atom_types, fparam, aparam, uparam, nframes, natoms
 
     def get_sel_type(self) -> list[int]:

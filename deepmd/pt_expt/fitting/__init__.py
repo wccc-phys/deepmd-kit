@@ -17,6 +17,9 @@ from .ener_fitting import (
 from .invar_fitting import (
     InvarFitting,
 )
+from .latent_charge import (
+    LatentChargeFitting,
+)
 from .mlu_fitting import (
     MLUFitting,
 )
@@ -26,6 +29,9 @@ from .polarizability_fitting import (
 from .property_fitting import (
     PropertyFittingNet,
 )
+from .unimol_pretrain import (
+    UniMolPretrainFitting,
+)
 
 __all__ = [
     "BaseFitting",
@@ -33,8 +39,10 @@ __all__ = [
     "DipoleFitting",
     "EnergyFittingNet",
     "InvarFitting",
+    "LatentChargeFitting",
     "MLUFitting",
     "PolarFitting",
     "PropertyFittingNet",
     "SeZMEnergyFittingNet",
+    "UniMolPretrainFitting",
 ]
