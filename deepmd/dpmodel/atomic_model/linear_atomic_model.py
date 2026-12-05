@@ -588,6 +588,7 @@ class LinearEnergyAtomicModel(BaseAtomicModel):
         atype: Array,
         node_mask: Array,
         fparam: Array | None = None,
+        uparam: Array | None = None,
         aparam: Array | None = None,
         charge_spin: Array | None = None,
     ) -> dict[str, Array]:
@@ -608,6 +609,8 @@ class LinearEnergyAtomicModel(BaseAtomicModel):
             flat mask of the nodes the composition counts. N
         fparam
             frame parameter. nf x ndf
+        uparam
+            DFT+U parameter. nf x ndu
         aparam
             atomic parameter. N x nda
         charge_spin
@@ -632,6 +635,7 @@ class LinearEnergyAtomicModel(BaseAtomicModel):
                     graph,
                     atype,
                     fparam=fparam,
+                    uparam=uparam,
                     aparam=aparam,
                     charge_spin=charge_spin,
                     node_mask=node_mask,
@@ -916,7 +920,7 @@ class LinearEnergyAtomicModel(BaseAtomicModel):
     def has_default_uparam(self) -> bool:
         return any(model.has_default_uparam() for model in self.models)
 
-    def get_default_uparam(self):
+    def get_default_uparam(self) -> float | None:
         for model in self.models:
             if model.has_default_uparam():
                 return model.get_default_uparam()

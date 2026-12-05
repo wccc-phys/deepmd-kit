@@ -35,9 +35,7 @@ from deepmd.dpmodel.utils.expert_linear import (
     linear_with_experts,
     map_args,
 )
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 from deepmd.dpmodel.utils.network import (
     NativeLayer,
     get_activation_fn,

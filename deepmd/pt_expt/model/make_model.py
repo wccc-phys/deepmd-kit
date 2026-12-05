@@ -375,9 +375,7 @@ def _cal_hessian_ext(
     return result
 
 
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 
 
 class _WrapperForwardEnergy:

@@ -17,9 +17,7 @@ from deepmd.dpmodel.output_def import (
     OutputVariableOperation,
     check_operation_applied,
 )
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 from deepmd.pt.model.atomic_model.base_atomic_model import (
     BaseAtomicModel,
 )

@@ -339,15 +339,12 @@ std::vector<torch::Tensor> DeepSpinPTExpt::run_model(
     const torch::Tensor& uparam,
     const torch::Tensor& aparam,
     const torch::Tensor& charge_spin) {
-  // Spin model has 7 positional args: coord, atype, spin, nlist, mapping,
-  // fparam, aparam Only include fparam/aparam if the model was exported with
-  // them.
+  // Spin model positional args: coord, atype, spin, nlist, mapping, then the
+  // conditioning tail in registry order (fparam, uparam, aparam,
+  // charge_spin), each included only if the model was exported with it.
   std::vector<torch::Tensor> inputs = {coord, atype, spin, nlist, mapping};
   if (dfparam > 0) {
     inputs.push_back(fparam);
-  }
-  if (duparam > 0) {
-    inputs.push_back(uparam);
   }
   if (duparam > 0) {
     inputs.push_back(uparam);
@@ -374,7 +371,8 @@ std::vector<torch::Tensor> DeepSpinPTExpt::run_model_edges(
     const torch::Tensor& aparam,
     const torch::Tensor& charge_spin) {
   // Native-spin edge ABI: the energy edge inputs followed by the
-  // per-local-atom spin leaf, then the optional fparam / aparam / charge_spin.
+  // per-local-atom spin leaf, then the optional fparam / uparam / aparam /
+  // charge_spin.
   std::vector<torch::Tensor> inputs = {
       coord, atype, edge_index, edge_vec, edge_scatter_index, edge_mask, spin};
   if (dfparam > 0) {
@@ -422,7 +420,8 @@ std::vector<torch::Tensor> DeepSpinPTExpt::run_model_edges_with_comm(
   }
   // Native-spin parallel ABI: the energy edge with-comm inputs (coord and the
   // extended types span the extended node set) followed by the EXTENDED
-  // per-node spin leaf, then the optional fparam / aparam / charge_spin, then
+  // per-node spin leaf, then the optional fparam / uparam / aparam /
+  // charge_spin, then
   // the eight border_op communication tensors.
   std::vector<torch::Tensor> inputs = {coord,      atype,    extended_atype,
                                        edge_index, edge_vec, edge_scatter_index,
@@ -473,9 +472,6 @@ std::vector<torch::Tensor> DeepSpinPTExpt::run_model_with_comm(
   std::vector<torch::Tensor> inputs = {coord, atype, spin, nlist, mapping};
   if (dfparam > 0) {
     inputs.push_back(fparam);
-  }
-  if (duparam > 0) {
-    inputs.push_back(uparam);
   }
   if (duparam > 0) {
     inputs.push_back(uparam);

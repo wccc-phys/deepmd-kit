@@ -44,9 +44,7 @@ from deepmd.dpmodel.utils import (
     format_nlist,
     nlist_distinguish_types,
 )
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 from deepmd.dpmodel.utils.neighbor_graph import (
     NeighborGraph,
     build_neighbor_graph,
@@ -394,6 +392,13 @@ def make_model(
                 The keys are defined by the `ModelOutputDef`.
 
             """
+            if cond is not None:
+                fparam, uparam, aparam, charge_spin = cond.absorb(
+                    fparam=fparam,
+                    uparam=uparam,
+                    aparam=aparam,
+                    charge_spin=charge_spin,
+                )
             cc, bb, fp, up, ap, cs, sp, input_prec = self._input_type_cast(
                 coord,
                 box=box,
@@ -404,13 +409,6 @@ def make_model(
                 spin=spin,
             )
             del coord, box, fparam, uparam, aparam, charge_spin, spin
-            if cond is not None:
-                fparam, uparam, aparam, charge_spin = cond.absorb(
-                    fparam=fparam,
-                    uparam=uparam,
-                    aparam=aparam,
-                    charge_spin=charge_spin,
-                )
             graph_method = self._resolve_graph_method(neighbor_graph_method)
             # ``neighbor_list`` is a DENSE-nlist strategy; the graph path cannot
             # consume it. Reject an explicit graph+nlist combination, and

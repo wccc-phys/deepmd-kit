@@ -62,9 +62,7 @@ from .make_base_atomic_model import (
 BaseAtomicModel_ = make_base_atomic_model(np.ndarray)
 
 
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 
 
 class BaseAtomicModel(BaseAtomicModel_, NativeOP):

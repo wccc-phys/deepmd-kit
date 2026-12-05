@@ -8,9 +8,7 @@ from typing import (
     Any,
 )
 
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 
 if TYPE_CHECKING:
     from deepmd.dpmodel.utils.neighbor_graph import (
@@ -864,20 +862,6 @@ class DPAtomicModel(BaseAtomicModel):
             fparam_node = xp.take(fparam, frame_id, axis=0)  # (N, ndf)
         else:
             fparam_node = None
-        import os
-
-        if os.environ.get("DP_DBG_SHAPE"):
-            print(
-                "DBG nodes:",
-                tuple(atype.shape),
-                "fparam",
-                tuple(fparam.shape) if fparam is not None else None,
-                "uparam",
-                tuple(uparam.shape) if uparam is not None else None,
-                "n_node",
-                "dyn",
-                flush=True,
-            )
         if uparam is not None:
             # atomic mode: uparam arrives per-atom, (nf, nloc, ndu) 3D or
             # (nf, nloc*ndu) 2D from the data loader; the graph route works
@@ -1138,6 +1122,7 @@ class DPAtomicModel(BaseAtomicModel):
         atype: Array,
         node_mask: Array,
         fparam: Array | None = None,
+        uparam: Array | None = None,
         aparam: Array | None = None,
         charge_spin: Array | None = None,
     ) -> dict[str, Array]:
@@ -1158,6 +1143,8 @@ class DPAtomicModel(BaseAtomicModel):
             sums. N
         fparam
             frame parameter. nf x ndf
+        uparam
+            DFT+U parameter. nf x ndu
         aparam
             atomic parameter. N x nda
         charge_spin
@@ -1179,6 +1166,7 @@ class DPAtomicModel(BaseAtomicModel):
             graph,
             atype,
             fparam=fparam,
+            uparam=uparam,
             aparam=aparam,
             charge_spin=charge_spin,
             node_mask=node_mask,

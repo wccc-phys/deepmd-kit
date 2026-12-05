@@ -951,18 +951,12 @@ std::vector<torch::Tensor> DeepPotPTExpt::run_model_graph_with_comm(
       atype,        n_node,        n_local,           edge_index,
       edge_vec,     edge_mask,     destination_order, destination_row_ptr,
       source_order, source_row_ptr};
-  // NOTE: the spin with-comm ABI has NO uparam slot (spin models carry no
-  // DFT+U input), and its conditional order is fparam/aparam/charge_spin --
-  // intentionally NOT the registry order used by the regular run_model*.
-  if (dfparam > 0) {
-    inputs.push_back(fparam);
-  }
-  if (daparam > 0) {
-    inputs.push_back(aparam);
-  }
-  if (dchgspin > 0) {
-    inputs.push_back(charge_spin);
-  }
+  // Conditioning tail in registry order (fparam, uparam, aparam,
+  // charge_spin), as in run_model_graph.  The virtual-atom spin with-comm ABI
+  // is served by DeepSpinPTExpt::run_model_with_comm.
+  ConditioningInputs cond{dfparam, fparam, duparam, uparam,
+                          daparam, aparam, dchgspin, charge_spin};
+  cond.append_to(inputs);
   for (const auto& ct : comm_tensors) {
     inputs.push_back(ct);
   }

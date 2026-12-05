@@ -38,9 +38,7 @@ from deepmd.dpmodel.utils.expert_route import (
     UnitRoute,
     element_slots,
 )
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 from deepmd.dpmodel.utils.network import (
     ExpertFittingNet,
 )
@@ -1625,21 +1623,6 @@ class GeneralFitting(ExpertComponent, NativeOP, BaseFitting):
                 "graph-route aparam must be flat (N, nda) on the node axis; "
                 f"got a rank-{len(aparam.shape)} array of shape {aparam.shape}"
             )
-        if aparam is not None:
-            import os
-
-            if os.environ.get("DP_DBG_AP"):
-                print(
-                    "DBG ap1: aparam",
-                    tuple(aparam.shape),
-                    "n",
-                    n,
-                    "fparam",
-                    tuple(fparam.shape) if fparam is not None else None,
-                    "uparam",
-                    tuple(uparam.shape) if uparam is not None else None,
-                    flush=True,
-                )
         ap1 = None
         if aparam is not None:
             try:

@@ -15,9 +15,7 @@ from deepmd.dpmodel.atomic_model import (
 from deepmd.dpmodel.model.dp_model import (
     DPModelCommon,
 )
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 
 from .make_model import (
     _pad_nlist_for_export,

@@ -63,9 +63,7 @@ device = env.DEVICE
 BaseAtomicModel_ = make_base_atomic_model(torch.Tensor)
 
 
-from deepmd.dpmodel.utils.fitting_params import (
-    FittingParams,
-)
+from deepmd.dpmodel.utils.fitting_params import FittingParams  # noqa: TC001
 
 
 class BaseAtomicModel(torch.nn.Module, BaseAtomicModel_):
