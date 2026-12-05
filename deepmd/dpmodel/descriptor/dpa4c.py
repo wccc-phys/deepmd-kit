@@ -322,6 +322,7 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
         contact_clamp: float | None = None,
         contact_support: int = DEFAULT_SUPPORT,
         density_floor: float = 0.0,
+        sel: int | list[int] | None = None,
     ) -> None:
         # === Step 1. Validate the public architecture contract ===
         if spin is not None:
@@ -329,6 +330,17 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
                 "DPA4C configures native spin through `use_spin`; the `spin` "
                 "argument of the common descriptor ABI is not supported."
             )
+        # Neighbor capacity of the dense (neighbor-list) path.  None keeps
+        # every neighbor within the cutoff: the descriptor is graph-native.
+        self.sel = (
+            None
+            if sel is None
+            else [int(sel)]
+            if isinstance(sel, int)
+            else [int(ss) for ss in sel]
+        )
+        if self.sel is not None and (len(self.sel) != 1 or self.sel[0] <= 0):
+            raise ValueError(f"`sel` must be one positive neighbor capacity, got {sel}")
         block_rcut = resolve_block_cutoffs(rcut, n_blocks)
         if any(inner > outer for outer, inner in itertools.pairwise(block_rcut)):
             raise ValueError(
@@ -2195,6 +2207,9 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
                 None if self.contact_clamp is None else self.contact_clamp.serialize()
             ),
             "density_floor": self.density_floor,
+            # written only when set: records without it stay readable by code
+            # that predates the capacity
+            **({} if self.sel is None else {"sel": self.sel}),
             "spin_channels": (None if self.spin is None else self.spin.serialize()),
             "charge_spin_embedding": (
                 None
@@ -2250,6 +2265,8 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
         check_version_compatibility(version, 5, 1)
         data.pop("@class")
         data.pop("type")
+        # records written before the capacity existed carry no `sel`
+        data.setdefault("sel", None)
         # Records of format 2 and earlier hold one block.
         data.setdefault("n_blocks", 1)
         drop_retired_descriptor_options(data)
@@ -2354,12 +2371,14 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
         type_map: list[str] | None,
         local_jdata: dict,
     ) -> tuple[dict, float]:
-        """Report the minimum neighbor distance without introducing a ``sel``.
+        """Report the minimum neighbor distance; resolve ``sel: auto``.
 
         The descriptor is graph-native, so no neighbor capacity has to be
-        derived from the data and the returned configuration is unchanged.
-        Only the minimum neighbor distance is measured, which downstream
-        consumers use to bound tabulated radial ranges.
+        derived from the data and the configuration is unchanged unless
+        ``sel`` is ``"auto"``: then the largest neighbor count within the
+        cutoff becomes the capacity of the dense path.  The minimum neighbor
+        distance is measured either way; downstream consumers use it to bound
+        tabulated radial ranges.
 
         Parameters
         ----------
@@ -2373,12 +2392,24 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
         Returns
         -------
         local_jdata
-            Unmodified descriptor configuration.
+            Descriptor configuration, with ``sel`` resolved if it was ``"auto"``.
         min_nbor_dist
             Minimum observed neighbor distance in Å.
         """
-        del type_map
-        return local_jdata.copy(), cls._update_sel_cls().get_min_nbor_dist(train_data)
+        local_jdata_cpy = local_jdata.copy()
+        if local_jdata_cpy.get("sel") == "auto":
+            rcut = local_jdata_cpy["rcut"]
+            # mixed_type=True: one capacity for every element
+            min_nbor_dist, sel = cls._update_sel_cls().update_one_sel(
+                train_data,
+                type_map,
+                rcut[0] if isinstance(rcut, list) else rcut,
+                "auto",
+                True,
+            )
+            local_jdata_cpy["sel"] = sel[0]
+            return local_jdata_cpy, min_nbor_dist
+        return local_jdata_cpy, cls._update_sel_cls().get_min_nbor_dist(train_data)
 
     # === Common descriptor ABI ===
 
@@ -2396,14 +2427,18 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
         return self.rcut
 
     def get_sel(self) -> list[int]:
-        """Return an effectively unbounded neighbor capacity.
+        """Return the neighbor capacity.
 
+        ``[999999]`` (effectively unbounded) unless a capacity was given.
         The descriptor is graph-native and carries every neighbor within the
-        cutoff, so it imposes no capacity. The common ``sel`` ABI still
-        requires a number; a value no environment can reach reports that
-        absence of a bound.
+        cutoff, so it imposes no capacity; the common ``sel`` ABI still
+        requires a number, and a value no environment can reach reports that
+        absence of a bound.  A capacity only matters on the dense
+        (neighbor-list) path, where every slot costs memory.
         """
-        return [999999]
+        if self.sel is None:
+            return [999999]
+        return list(self.sel)
 
     def get_ntypes(self) -> int:
         """Return the number of real atom types."""

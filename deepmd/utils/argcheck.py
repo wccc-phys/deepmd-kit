@@ -482,6 +482,22 @@ def descrpt_dpa4c_args() -> list[Argument]:
     """Return the DPA4C descriptor arguments."""
     return [
         Argument(
+            "sel",
+            [int, list[int], str],
+            optional=True,
+            default=None,
+            doc=(
+                "Neighbor capacity of the dense (neighbor-list) path, as one "
+                "number. The default keeps every neighbor within `rcut`: the "
+                "descriptor is graph-native. A number, or `auto` (the largest "
+                "count within `rcut` in the training data), bounds the number "
+                "of neighbor slots per atom; neighbors beyond the nearest "
+                "`sel` are dropped. A compiled property model such as `mlu` "
+                "needs it: it does not use the graph path, where every slot "
+                "of the unbounded capacity costs memory."
+            ),
+        ),
+        Argument(
             "rcut",
             [float, list[float]],
             optional=True,
