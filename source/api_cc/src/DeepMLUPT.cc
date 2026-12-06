@@ -49,6 +49,61 @@ DeepMLUPT::~DeepMLUPT() {}
 
 namespace {
 
+// A slot count up to this is a capacity the model was fitted with; larger
+// ones are the convention for "no bound".
+constexpr int kMixedCapacityLimit = 100000;
+
+/**
+ * @brief Format the neighbor slots of every atom for a model that mixes
+ *        types, as DeePMD builds them.
+ * @param jlist Neighbor rows (real neighbors only) of the local atoms; the
+ *              row of atom i sits at index i.
+ * @param coord Coordinates of the extended atoms (3 per atom).
+ * @param rcut Cutoff radius of the model.
+ * @param capacity Number of slots of a row.
+ * @return Rows of `capacity` slots: the neighbors within the cutoff,
+ *         sorted by distance, the nearest ones kept; unused slots are -1.
+ */
+
+template <typename VALUETYPE>
+std::vector<std::vector<int>> format_mixed_nlist(
+    const std::vector<std::vector<int>>& jlist,
+    const std::vector<VALUETYPE>& coord,
+    const VALUETYPE rcut,
+    const int capacity) {
+  std::vector<std::vector<int>> out;
+  out.reserve(jlist.size());
+  std::vector<std::pair<VALUETYPE, int>> cand;
+  for (size_t i = 0; i < jlist.size(); ++i) {
+    std::vector<int> formatted(capacity, -1);
+    const VALUETYPE* xi = coord.data() + 3 * i;
+    cand.clear();
+    for (const int j : jlist[i]) {
+      if (j < 0 || 3 * static_cast<size_t>(j) + 2 >= coord.size()) {
+        continue;
+      }
+      const VALUETYPE* xj = coord.data() + 3 * j;
+      const VALUETYPE dx = xj[0] - xi[0];
+      const VALUETYPE dy = xj[1] - xi[1];
+      const VALUETYPE dz = xj[2] - xi[2];
+      const VALUETYPE r2 = dx * dx + dy * dy + dz * dz;
+      if (r2 < rcut * rcut) {
+        cand.emplace_back(r2, j);
+      }
+    }
+    std::stable_sort(
+        cand.begin(), cand.end(),
+        [](const std::pair<VALUETYPE, int>& a,
+           const std::pair<VALUETYPE, int>& b) { return a.first < b.first; });
+    const int nkeep = std::min(static_cast<int>(cand.size()), capacity);
+    for (int kk = 0; kk < nkeep; ++kk) {
+      formatted[kk] = cand[kk].second;
+    }
+    out.push_back(std::move(formatted));
+  }
+  return out;
+}
+
 /**
  * @brief Group the neighbor slots of every atom by the neighbor type.
  * @param jlist Neighbor rows (real neighbors only) of the local atoms; the
@@ -185,7 +240,7 @@ void DeepMLUPT::init(const std::string& model,
   if (module.find_method("mixed_types")) {
     mixed_types_ = module.run_method("mixed_types").toBool();
   }
-  if (!mixed_types_ && module.find_method("get_sel")) {
+  if (module.find_method("get_sel")) {
     for (const auto nn : module.run_method("get_sel").toIntList()) {
       sel_.push_back(static_cast<int>(nn));
     }
@@ -331,6 +386,14 @@ void DeepMLUPT::compute(std::vector<VALUETYPE>& u_per_frame,
     // the neighbor type, sel_[t] each
     nlist_data.jlist =
         group_nlist_by_type(nlist_data.jlist, datype, sel_, dcoord);
+  } else if (sel_.size() == 1 && sel_[0] > 0 &&
+             sel_[0] <= kMixedCapacityLimit) {
+    // A model that mixes types with one slot count (a property model of
+    // the pt_expt backend, traced into TorchScript): the list is handed
+    // over as DeePMD builds it.  A model that names no capacity formats
+    // the LAMMPS list itself.
+    nlist_data.jlist = format_mixed_nlist(
+        nlist_data.jlist, dcoord, static_cast<VALUETYPE>(rcut), sel_[0]);
   }
   nlist_data.padding();
   firstneigh_tensor =
