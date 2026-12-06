@@ -119,6 +119,10 @@ class MLUVTester(ModelTester):
     def _model_pieces(self) -> Any:
         """The torch model behind the evaluator, or None (frozen model)."""
         model = getattr(self.dp, "get_model", lambda: None)()
+        if getattr(model, "atomic_model", None) is None:
+            # the evaluator of the pt_expt backend keeps the eager model of
+            # a checkpoint to itself and hands out a runner as its module
+            model = getattr(getattr(self.dp, "deep_eval", None), "_dpmodel", None)
         fitting = getattr(getattr(model, "atomic_model", None), "fitting_net", None)
         if fitting is None or getattr(fitting, "channels", None) is None:
             return None
@@ -173,7 +177,9 @@ class MLUVTester(ModelTester):
         )
 
         fitting = model.atomic_model.fitting_net
-        rcut = float(model.atomic_model.rcut)
+        rcut = float(
+            getattr(model.atomic_model, "rcut", None) or model.atomic_model.get_rcut()
+        )
         sel = model.atomic_model.get_sel()
         nf = coord.shape[0]
         device = _device_of(model)

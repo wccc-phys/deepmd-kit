@@ -273,6 +273,8 @@ class ModelWrapper(torch.nn.Module):
 
     def get_extra_state(self) -> dict:
         return {
+            # the evaluator and the freeze entry point are chosen by it
+            "backend": "pt-expt",
             "model_params": self.model_params,
             "train_infos": self.train_infos,
         }

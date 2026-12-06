@@ -1396,6 +1396,15 @@ class DeepEval(DeepEvalBackend):
             "reconstructed dpmodel (not in metadata-only mode)."
         )
 
+    def get_model_output_def(self) -> ModelOutputDef:
+        """Output definition of the loaded model.
+
+        The property evaluator reads the width of the atomic output from
+        it, which can be larger than the task dimension (an ``mluv`` model
+        predicts one U and one V per neighbor-list slot for every atom).
+        """
+        return self._model_output_def
+
     def get_has_efield(self) -> bool:
         """Check if the model has efield."""
         return False

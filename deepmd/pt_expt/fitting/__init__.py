@@ -23,6 +23,9 @@ from .latent_charge import (
 from .mlu_fitting import (
     MLUFitting,
 )
+from .mluv_fitting import (
+    MLUVFitting,
+)
 from .polarizability_fitting import (
     PolarFitting,
 )
@@ -41,6 +44,7 @@ __all__ = [
     "InvarFitting",
     "LatentChargeFitting",
     "MLUFitting",
+    "MLUVFitting",
     "PolarFitting",
     "PropertyFittingNet",
     "SeZMEnergyFittingNet",

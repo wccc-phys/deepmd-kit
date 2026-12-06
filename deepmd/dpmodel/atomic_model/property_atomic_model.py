@@ -17,7 +17,17 @@ from .dp_atomic_model import (
     DPAtomicModel,
 )
 
-_ALLOWED_PROPERTY_FITTINGS = (PropertyFittingNet, MLUFitting)
+_ALLOWED_PROPERTY_FITTINGS: list[type] = [PropertyFittingNet, MLUFitting]
+
+
+def register_property_fitting(cls: type) -> None:
+    """Allow another fitting class that predicts a per-atom property for
+    :class:`DPPropertyAtomicModel`.  A backend calls this for a fitting of
+    its own (the mluv fitting of the pt backend, which the pt_expt backend
+    uses for MLUV).
+    """
+    if cls not in _ALLOWED_PROPERTY_FITTINGS:
+        _ALLOWED_PROPERTY_FITTINGS.append(cls)
 
 
 class DPPropertyAtomicModel(DPAtomicModel):
@@ -29,10 +39,12 @@ class DPPropertyAtomicModel(DPAtomicModel):
     def __init__(
         self, descriptor: Any, fitting: Any, type_map: list[str], **kwargs: Any
     ) -> None:
-        if not isinstance(fitting, _ALLOWED_PROPERTY_FITTINGS):
+        if not isinstance(fitting, tuple(_ALLOWED_PROPERTY_FITTINGS)):
             raise TypeError(
-                "fitting must be an instance of PropertyFittingNet or "
-                "MLUFitting for DPPropertyAtomicModel"
+                "fitting must be a property fitting of this backend or one "
+                "registered with register_property_fitting for "
+                "DPPropertyAtomicModel, got "
+                f"{type(fitting).__name__}"
             )
         super().__init__(descriptor, fitting, type_map, **kwargs)
 

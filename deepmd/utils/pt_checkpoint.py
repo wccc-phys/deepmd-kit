@@ -56,6 +56,16 @@ def detect_pt_checkpoint_backend(checkpoint: Any) -> str | None:
 
     keys = tuple(key for key in state_dict if isinstance(key, str))
 
+    # The trainer of the pt_expt backend names itself; a model that mixes
+    # the modules of the two backends (an mluv fitting of the pt backend
+    # on a descriptor of pt_expt) is told apart by nothing else.
+    extra = state_dict.get("_extra_state")
+    if isinstance(extra, Mapping) and extra.get("backend") in (
+        "pt-expt",
+        "pt",
+    ):
+        return extra["backend"]
+
     # Weight names are decisive. pt_expt DPA4 also contains ordinary
     # torch-native ``.bias`` parameters, so bias names cannot override a
     # clear ``.w`` versus ``.matrix`` distinction.

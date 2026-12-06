@@ -233,7 +233,9 @@ def _setup_single_mluv(
     )
 
     model_type_map = list(getattr(atomic_model, "type_map", None) or [])
-    rcut = float(atomic_model.rcut)
+    # the atomic models of the pt backend keep the cutoff in an attribute,
+    # those of the dpmodel and pt_expt backends answer get_rcut()
+    rcut = float(getattr(atomic_model, "rcut", None) or atomic_model.get_rcut())
     nv = int(sum(atomic_model.get_sel()))
     nmax, channels, u_stat, v_stat, v_tot, n_beyond = _scan_term_tables(
         list(training_data.systems), model_type_map, rcut, DIST_TOL

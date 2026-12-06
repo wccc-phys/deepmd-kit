@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 import types
+from collections.abc import (
+    Callable,
+)
 from typing import (
     Any,
 )
@@ -17,6 +20,9 @@ from deepmd.dpmodel.atomic_model import (
 )
 from deepmd.dpmodel.model.dp_model import (
     DPModelCommon,
+)
+from deepmd.utils.path import (
+    DPPath,
 )
 
 from .make_model import (
@@ -197,3 +203,75 @@ class MLUModel(PropertyModel):
     (mirrors deepmd/pt/model/model/__init__.py routing MLU to the
     property model).
     """
+
+
+@BaseModel.register("mluv")
+class MLUVModel(MLUModel):
+    """Hubbard-U and V predictor: the property model over an ``MLUVFitting``
+    (one U followed by the V of its neighbor slots, per atom).
+    """
+
+    def forward(
+        self,
+        coord: torch.Tensor,
+        atype: torch.Tensor,
+        box: torch.Tensor | None = None,
+        fparam: torch.Tensor | None = None,
+        aparam: torch.Tensor | None = None,
+        uparam: torch.Tensor | None = None,
+        do_atomic_virial: bool = False,
+        charge_spin: torch.Tensor | None = None,
+        neighbor_graph_method: str | None = "ase",
+    ) -> dict[str, torch.Tensor]:
+        # The fitting reads the neighbor list and the extended coordinates (the
+        # pair geometry).  The dense lower hands them to the model; the graph
+        # lower stops at the descriptor and never reaches a fitting with them,
+        # so this model takes the dense one whatever its descriptor supports.
+        model_ret = self.call_common(
+            coord,
+            atype,
+            box,
+            fparam=fparam,
+            aparam=aparam,
+            uparam=uparam,
+            charge_spin=charge_spin,
+            do_atomic_virial=do_atomic_virial,
+            neighbor_graph_method=None,
+        )
+        var_name = self.get_var_name()
+        model_predict = {}
+        model_predict[f"atom_{var_name}"] = model_ret[var_name]
+        model_predict[var_name] = model_ret[f"{var_name}_redu"]
+        if "mask" in model_ret:
+            model_predict["mask"] = model_ret["mask"]
+        # the pair geometry the fitting built: the loss reads it
+        model_predict["pair_geom"] = model_ret["pair_geom"]
+        return model_predict
+
+    def compute_or_load_stat(
+        self,
+        sampled_func: Callable[[], Any],
+        stat_file_path: DPPath | None = None,
+        preset_observed_type: list[str] | None = None,
+    ) -> None:
+        """Take only the input statistics from the data.
+
+        The output statistics of the mluv fitting -- the per-channel means
+        and deviations of U and V -- come from the term tables of the
+        training data, which the trainer sets on the fitting at start-up;
+        the label of a frame is a term table, not a per-atom property.
+        """
+        self.atomic_model.compute_or_load_stat(
+            sampled_func,
+            stat_file_path,
+            compute_or_load_out_stat=False,
+            preset_observed_type=preset_observed_type,
+        )
+
+    def call_common_lower(self, *args: Any, **kwargs: Any) -> dict[str, torch.Tensor]:
+        fitting = self.atomic_model.fitting_net
+        if getattr(fitting, "requires_pair_geometry", False):
+            extended_coord, extended_atype, nlist = args[0], args[1], args[2]
+            mapping = args[3] if len(args) > 3 else kwargs.get("mapping")
+            fitting.set_pair_geometry(nlist, extended_coord, mapping)
+        return super().call_common_lower(*args, **kwargs)

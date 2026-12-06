@@ -26,6 +26,10 @@ from typing import (
     Any,
 )
 
+from types import (
+    SimpleNamespace,
+)
+
 import numpy as np
 import torch
 import torch.distributed as dist
@@ -151,6 +155,14 @@ from deepmd.pt_expt.loss import (
     TensorLoss,
     UniMolLoss,
 )
+from deepmd.pt_expt.train.mlu_loss import (
+    MLULossExpt,
+    MLUVLossExpt,
+)
+from deepmd.pt.train.mluv_data import (
+    setup_mluv_from_data,
+)
+from deepmd.utils.data import DeepmdData
 from deepmd.pt_expt.model import (
     get_model,
 )
@@ -490,13 +502,21 @@ def get_loss(
         loss_params["intensive"] = intensive
         return PropertyLoss(**loss_params)
     elif loss_type == "mlu":
-        # MLU predicts the Hubbard U (var_name "uparam"); the loss is the
-        # property loss over that single output.
+        # MLU predicts the Hubbard U (var_name "uparam"): one value per
+        # frame, or one per atom in the atomic mode, whose label the mlu
+        # loss requires in its own layout (the property loss takes one
+        # label per frame).
         loss_params.pop("type", None)
         loss_params["task_dim"] = _model.get_task_dim()
         loss_params["var_name"] = _model.get_var_name()
         loss_params["intensive"] = _model.get_intensive()
-        return PropertyLoss(**loss_params)
+        return MLULossExpt(**loss_params)
+    elif loss_type == "mluv":
+        # nmax (the number of term rows per frame) comes from the data; the
+        # trainer has set it on the fitting at start-up
+        loss_params.pop("type", None)
+        loss_params["nmax"] = getattr(_model.atomic_model.fitting_net, "nmax", None)
+        return MLUVLossExpt(**loss_params, model=_model)
     elif loss_type == "unimol":
         # Self-supervised: it takes no learning rate and no model geometry,
         # because its targets come from the corruption it defines itself.
@@ -2085,6 +2105,40 @@ class Trainer(AbstractTrainer):
                 if do_case_embd and not resuming:
                     self.models[model_key].set_case_embd(case_embd_index[model_key])
         self.model = self.models if self.multi_task else self.models[DEFAULT_TASK_KEY]
+
+        # MLUV: read the Hubbard channel table, nmax and the U and V statistics
+        # from the term tables of the training data, before the loss and the
+        # data requirements (the width of the uparam label depends on nmax)
+        # are built.  Models of other fittings are left untouched.
+        for model_key in self.model_keys:
+            _fitting = self.models[model_key].atomic_model.fitting_net
+            if not getattr(_fitting, "requires_pair_geometry", False):
+                continue
+            _task_params = (
+                training_params["data_dict"][model_key]
+                if self.multi_task
+                else training_params
+            )
+            # The scan reads the term tables of the systems and takes one
+            # entry per system with its folder and its numpy data; the
+            # batched data system of this trainer is not built for that.
+            _type_map = list(self.model_params_by_task[model_key]["type_map"])
+            setup_mluv_from_data(
+                self.models[model_key],
+                SimpleNamespace(
+                    systems=[
+                        SimpleNamespace(
+                            system=str(_path),
+                            data_system=DeepmdData(str(_path), type_map=_type_map),
+                        )
+                        for _path in _task_params["training_data"]["systems"]
+                    ]
+                ),
+            )
+            # The output definition of the fitting grows with its neighbor
+            # slots (one U followed by nv V per atom): the arrays of output
+            # statistics are sized after the channels are set.
+            self.models[model_key].atomic_model.init_out_stat()
 
         # Loss ----------------------------------------------------------------
         self.losses: dict[str, EnergyLoss] = {}

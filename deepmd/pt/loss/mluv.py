@@ -379,8 +379,33 @@ class MLUVLoss(TaskLoss):
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor, dict[str, torch.Tensor]]:
         """Return the summed U and V loss on the labeled atoms and slots."""
         model_pred = model(**input_dict)
+        return (
+            model_pred,
+            *self._eval_terms(
+                model_pred,
+                model.atomic_model.fitting_net,
+                float(
+                    getattr(model.atomic_model, "rcut", None)
+                    or model.atomic_model.get_rcut()
+                ),
+                label,
+            ),
+        )
+
+    def _eval_terms(
+        self,
+        model_pred: dict[str, torch.Tensor],
+        fitting: torch.nn.Module,
+        rcut: float,
+        label: dict[str, torch.Tensor],
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        """The loss of a prediction.
+
+        Shared by the trainers of the pt backend, which hands the model to
+        the loss, and of the pt_expt backend, which evaluates the model
+        itself and hands the prediction over.
+        """
         var_name = self.var_name
-        fitting = model.atomic_model.fitting_net
         terms_flat = label[var_name]
         nf = terms_flat.shape[0]
         nmax = int(terms_flat.shape[-1]) // TERM_WIDTH
@@ -392,14 +417,14 @@ class MLUVLoss(TaskLoss):
         cid_j = geom[..., 2].to(torch.long)
         j_loc = geom[..., 3].to(torch.long)
         if not self._warned_beyond_rcut:
-            n_beyond = count_terms_beyond_rcut(terms, float(model.atomic_model.rcut))
+            n_beyond = count_terms_beyond_rcut(terms, rcut)
             if n_beyond:
                 log.warning(
                     "%d Hubbard V term(s) of the training data lie beyond the "
                     "descriptor cutoff %.3f A and can never be matched; their "
                     "pairs are trained towards 0.",
                     n_beyond,
-                    float(model.atomic_model.rcut),
+                    rcut,
                 )
             self._warned_beyond_rcut = True
 
@@ -435,7 +460,7 @@ class MLUVLoss(TaskLoss):
         for kk, vv in more_v.items():
             more_loss[f"v_{kk}"] = vv
 
-        return model_pred, loss, more_loss
+        return loss, more_loss
 
     def serialize(self) -> dict:
         return {
