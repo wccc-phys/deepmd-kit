@@ -29,6 +29,10 @@ from deepmd.utils.compat import (
     update_deepmd_input,
 )
 
+from ..compile_utils import (
+    REQUIRES_SUPPORTED_COMPILE,
+)
+
 TYPE_MAP = ["Ni", "O"]
 NATOMS = 4
 NFRAMES = 6
@@ -216,6 +220,44 @@ def test_mluv_trains_and_exports(tmp_path, monkeypatch):
                 )["atom_uparam"]
             assert traced.shape == (1, NATOMS, 1 + nv)
             torch.testing.assert_close(traced, eager, rtol=1e-6, atol=1e-8)
+
+
+@REQUIRES_SUPPORTED_COMPILE
+def test_mluv_trains_with_torch_compile(tmp_path, monkeypatch):
+    """``training.enable_compile`` trains the mluv model: the symbolic
+    trace of the trainer runs the V head on every slot, and the loss still
+    receives the pair geometry from the compiled lower.
+    """
+    system = tmp_path / "data"
+    _write_system(system)
+    monkeypatch.chdir(tmp_path)
+    config = _config(str(system), steps=6)
+    config["training"]["enable_compile"] = True
+    config["training"]["disp_freq"] = 3
+    config["training"]["save_freq"] = 6
+    config = normalize(update_deepmd_input(config, warning=True))
+    trainer = get_trainer(config)
+    assert trainer.enable_compile
+    nv = sum(trainer.model.atomic_model.get_sel())
+    seen = []
+    evaluate = trainer.loss.forward
+
+    def spy(cur_lr, natoms, model_pred, label):
+        assert model_pred["atom_uparam"].shape[-1] == 1 + nv
+        assert model_pred["pair_geom"].shape == (
+            model_pred["atom_uparam"].shape[0],
+            NATOMS,
+            nv,
+            4,
+        )
+        seen.append(float(model_pred["atom_uparam"].abs().sum()))
+        return evaluate(cur_lr, natoms, model_pred, label)
+
+    trainer.loss.forward = spy
+    trainer.run()
+    assert len(seen) >= 6, "no training step went through the loss"
+    assert np.isfinite(seen).all()
+    assert (tmp_path / "model.ckpt.pt").exists()
 
 
 def test_mluv_registered():

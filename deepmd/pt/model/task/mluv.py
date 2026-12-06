@@ -213,6 +213,11 @@ class MLUVFitting(MLUFitting):
         # default of requires_pair_geometry.
         self.requires_pair_geometry = True
         self.own_out_stat = True
+        # Whether the next forward runs under the symbolic trace that
+        # torch.compile goes through (the model that runs the trace sets
+        # it): the V head then evaluates every slot, see ``_forward_v``.  A
+        # plain flag, not a buffer: it is not part of the model.
+        self.trace_all_slots = False
         # Pair geometry of the current forward, stored by set_pair_geometry.
         # Kept in buffers so that TorchScript always sees tensors: an
         # attribute that is None at scripting time is typed NoneType and
@@ -700,10 +705,21 @@ class MLUVFitting(MLUFitting):
             ],
             dim=-1,
         )
-        # slots whose both ends carry a channel; the others stay 0
+        # The number of the slots whose both ends carry a channel is
+        # data-dependent.  Eager evaluation and the traced export gather
+        # these slots; under the symbolic trace of torch.compile
+        # (``trace_all_slots``, set by the model that runs the trace) the
+        # pair network runs on every slot instead: the trace cannot guard
+        # on that number, neither in the forward nor in the backward.
+        if self.trace_all_slots:
+            return (
+                self._eval_v_all_slots(descriptor, dist, cid_i, cid_j, j_loc, valid),
+                geom,
+            )
+        # slots whose both ends carry a channel; the others stay 0.  An empty
+        # selection runs through the gathers and the index_copy unchanged
+        # and leaves every slot at 0.
         sel = torch.nonzero(valid.reshape(-1)).reshape(-1)
-        if sel.shape[0] == 0:
-            return torch.zeros((nf, nloc, nv), dtype=prec, device=dist.device), geom
         stride = nloc * nv
         f_idx = torch.div(sel, stride, rounding_mode="floor")
         i_idx = torch.div(sel - f_idx * stride, nv, rounding_mode="floor")
@@ -741,6 +757,72 @@ class MLUVFitting(MLUFitting):
             .reshape(nf, nloc, nv)
         )
         return vv, geom
+
+    def _eval_v_all_slots(
+        self,
+        descriptor: torch.Tensor,
+        dist: torch.Tensor,
+        cid_i: torch.Tensor,
+        cid_j: torch.Tensor,
+        j_loc: torch.Tensor,
+        valid: torch.Tensor,
+    ) -> torch.Tensor:
+        """The pair network of :meth:`_forward_v` on every slot, masked.
+
+        The same values as the gathered evaluation, on shapes that depend
+        on the neighbor list only: for the symbolic trace of torch.compile.
+
+        Parameters
+        ----------
+        descriptor
+            Local descriptor, ``(nf, nloc, dim_descrpt)``.
+        dist
+            Pair distance of every slot, ``(nf, nloc, nv)``.
+        cid_i, cid_j
+            Channel id of the first end, ``(nf, nloc)``, and of the second
+            end of every slot, ``(nf, nloc, nv)``; -1 where there is none.
+        j_loc
+            Local index of the neighbor of every slot, ``(nf, nloc, nv)``.
+        valid
+            The slots whose both ends carry a channel, ``(nf, nloc, nv)``.
+
+        Returns
+        -------
+        torch.Tensor
+            ``V`` of every slot, 0 where ``valid`` does not hold.
+        """
+        prec = self.prec
+        nf, nloc, nv = j_loc.shape
+        nc = self.nc
+        # projected descriptors of both ends (the neighbor through its local
+        # atom); an end without a channel reads row 0 and is masked below
+        pp = self.v_proj(descriptor.to(prec)).reshape(nf, nloc, -1)
+        width = pp.shape[-1]
+        p_i = pp.unsqueeze(2).expand(-1, -1, nv, -1)
+        p_j = torch.gather(
+            pp.unsqueeze(1).expand(-1, nloc, -1, -1),
+            2,
+            j_loc.unsqueeze(-1).expand(-1, -1, -1, width),
+        )
+        # channel embedding features, symmetric under the swap of the ends
+        e_i = (
+            self.channel_embedding(cid_i.clamp(min=0))
+            .unsqueeze(2)
+            .expand(-1, -1, nv, -1)
+        )
+        e_j = self.channel_embedding(cid_j.clamp(min=0))
+        p_feat = torch.cat([e_i + e_j, (e_i - e_j).abs()], dim=-1)
+        # small radial network on the pair distance
+        g_out = self.v_radial_net((dist / max(self.rcut, 1e-8)).to(prec).unsqueeze(-1))
+        h_in = torch.cat([p_i, p_j, g_out, p_feat], dim=-1)
+        h_in_rev = torch.cat([p_j, p_i, g_out, p_feat], dim=-1)
+        v_pair = 0.5 * (self.v_pair_net(h_in) + self.v_pair_net(h_in_rev))[..., 0]
+        # the mean and the deviation of the channel pair
+        c_lo = torch.minimum(cid_i.unsqueeze(-1), cid_j).clamp(min=0)
+        c_hi = torch.maximum(cid_i.unsqueeze(-1), cid_j).clamp(min=0)
+        v_idx = c_lo * nc + c_hi
+        v_pair = v_pair * self.v_std[v_idx] + self.v_avg[v_idx]
+        return torch.where(valid, v_pair, torch.zeros_like(v_pair))
 
     # ------------------------------------------------------------------
     # serialization

@@ -9,6 +9,7 @@ from typing import (
 
 import torch
 from torch.fx.experimental.proxy_tensor import (
+    get_proxy_mode,
     make_fx,
 )
 
@@ -124,6 +125,10 @@ class PropertyModel(DPModelCommon, DPPropertyModel_):
         model_predict[var_name] = model_ret[f"{var_name}_redu"]
         if "mask" in model_ret:
             model_predict["mask"] = model_ret["mask"]
+        if "pair_geom" in model_ret:
+            # non-trainable helper of the mluv fitting, read by the loss;
+            # the compiled training calls this lower, so it passes through here
+            model_predict["pair_geom"] = model_ret["pair_geom"]
         return model_predict
 
     def translated_output_def(self) -> dict[str, Any]:
@@ -274,4 +279,9 @@ class MLUVModel(MLUModel):
             extended_coord, extended_atype, nlist = args[0], args[1], args[2]
             mapping = args[3] if len(args) > 3 else kwargs.get("mapping")
             fitting.set_pair_geometry(nlist, extended_coord, mapping)
+            # The gathered evaluation of the V head has a data-dependent
+            # size, which the symbolic trace of torch.compile cannot follow;
+            # this is Python at trace time, so the trace is told here and
+            # the head evaluates every slot for it.
+            fitting.trace_all_slots = get_proxy_mode() is not None
         return super().call_common_lower(*args, **kwargs)

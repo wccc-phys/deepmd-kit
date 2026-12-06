@@ -1126,6 +1126,73 @@ def test_mluv_pair_head_projected_and_sparse():
     assert torch.all(out3["uparam"] == 0)
 
 
+def test_mluv_v_under_a_symbolic_trace():
+    """Under the symbolic trace torch.compile goes through
+    (``trace_all_slots``, which the model sets while it runs the trace),
+    the V head evaluates every slot and masks; its values equal the gathered
+    evaluation of the eager mode, and no branch depends on the number of
+    the slots.
+    """
+    from torch.fx.experimental.proxy_tensor import (
+        make_fx,
+    )
+
+    tmap = ["Ni", "O", "He"]
+    fit = MLUVFitting(
+        ntypes=3,
+        dim_descrpt=8,
+        neuron=[8, 8],
+        v_neuron=[8, 8],
+        v_dim_embd=4,
+        v_dim_proj=5,
+        type_map=tmap,
+    )
+    fit.set_channels([("Ni", 3, 2), ("O", 2, 1)], 4.0, 6)
+    fit.eval()
+    nf, nloc, nv = 1, 5, 6
+    gen = torch.Generator(device="cpu").manual_seed(11)
+    desc = torch.randn(nf, nloc, 8, generator=gen, device="cpu").to(DEVICE, fit.prec)
+    # He carries no channel
+    atype = torch.tensor([[0, 1, 2, 1, 0]], device=DEVICE)
+    nlist = torch.full((nf, nloc, nv), -1, dtype=torch.long, device=DEVICE)
+    nlist[0, 0, 0] = 1
+    nlist[0, 0, 1] = 2
+    nlist[0, 1, 0] = 4
+    nlist[0, 1, 3] = 0
+    nlist[0, 3, 0] = 1
+    nlist[0, 4, 2] = 3
+    ext = torch.randn(nf, nloc + 1, 3, generator=gen, device="cpu").to(DEVICE, fit.prec)
+    mapping = torch.arange(nloc + 1, device=DEVICE)[None, :].expand(nf, -1)
+    mapping[0, nloc] = -1
+    fparam = torch.zeros(nf, 1, device=DEVICE)
+    fit.set_pair_geometry(nlist, ext, mapping)
+    with torch.no_grad():
+        eager = fit(desc, atype, fparam=fparam)["uparam"]
+    assert float(eager[0, 0, 1 + 0]) != 0.0
+
+    seen = {}
+
+    def fn(descriptor, atype_, nlist_, ext_, mapping_, fparam_):
+        # as the lower of the model does: the geometry of the traced inputs
+        fit.set_pair_geometry(nlist_, ext_, mapping_)
+        out = fit(descriptor, atype_, fparam=fparam_)
+        seen["traced"] = out["uparam"]
+        return out["uparam"]
+
+    fit.trace_all_slots = True
+    # a real trace runs the function on real tensors: the values compare
+    with torch.no_grad():
+        make_fx(fn, tracing_mode="real")(desc, atype, nlist, ext, mapping, fparam)
+    torch.testing.assert_close(seen["traced"], eager, rtol=1e-5, atol=1e-6)
+    # the symbolic trace goes through: no data-dependent guard
+    with torch.no_grad():
+        # as the trainer traces: the fitting's own tensors stay real
+        traced = make_fx(fn, tracing_mode="symbolic", _allow_non_fake_inputs=True)(
+            desc, atype, nlist, ext, mapping, fparam
+        )
+    assert any(node.op == "call_function" for node in traced.graph.nodes)
+
+
 def test_mluv_rebuilt_head_keeps_weights():
     """Calling set_channels again does not reset the V head."""
     fit = _make_fitting()

@@ -165,6 +165,12 @@ Slot `k` of atom `i` is nlist slot `k`: V between atom `i` and that neighbor.
   slots whose both ends carry a channel only; slots whose neighbor is padding
   or carries no channel output 0.
 
+Under the symbolic trace of `torch.compile` (`training.enable_compile`, which
+every DPA4C training uses) the head is evaluated on every slot and masked
+instead: the number of the gathered slots is data-dependent, which the trace
+can follow neither in the forward nor in the backward. The values are the
+same; the model that runs the trace sets `trace_all_slots` on the fitting.
+
 ### 3.3 Loss `loss.type = "mluv"`
 
 - **U**: as `mlu`, on atoms with a U label.
