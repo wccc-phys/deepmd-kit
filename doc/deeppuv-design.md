@@ -103,6 +103,20 @@ Term codes use the index in the system's own `type_map`. Batches carry atom type
 
 ## 3. Models
 
+Both fittings are fitted on the `pt` backend and on the `pt-expt` backend
+(`dp --pt-expt train`). The trainer of the pt-expt backend evaluates the model itself
+and hands the prediction to the loss, so it takes the losses of the pt backend behind
+its own loss interface (`MLULossExpt`, `MLUVLossExpt`): the mlu loss asks for the label
+in the layout of the fitting (one per atom in the atomic mode), and the mluv model
+hands the pair geometry of an evaluation to its loss with the prediction. A checkpoint
+of the pt-expt backend names its backend in `_extra_state`, so the evaluator is chosen
+by it also for a model that mixes the modules of the two backends (the mluv fitting of
+the pt backend on a descriptor of pt-expt).
+
+A model with a DPA4C descriptor (the `dpa4c-mini` presets) can also be built on the pt
+backend. The modules of that descriptor do not script: the pt evaluator keeps such a
+model eager, and its freeze entry point traces a property model (section 7).
+
 ### 3.1 `fitting_net.type = "mlu"` (unchanged)
 
 Predicts U from the descriptor and `fparam` (temperature). Frame mode and atomic mode
@@ -201,6 +215,20 @@ width changes from 1 to `1 + nv` (`dim_uparam` in the metadata).
 - LAMMPS: `mlu_model` with an `mluv` model fills the per-atom `uparam` buffer
   `(nlocal, 1 + nv)` in neighbor-list slot order; `compute deepmd/u` exposes the same
   columns. V never comes from keywords.
+- **Export for the C++ interface and the Kokkos pair styles.** `dp --pt-expt freeze -o
+  model.pth` writes a property model as a traced TorchScript module
+  (`TorchScriptProperty`): `forward_lower` on the DeePMD-formatted neighbor list and
+  the queries the C++ backends make of a frozen model (`get_sel`, `mixed_types`,
+  `get_dim_uparam`, `get_uparam_mode`, ...). `dp --pt freeze` traces a model with a
+  DPA4C descriptor the same way and scripts the others as before. The example the model
+  is traced on lives on the CPU; after tracing, every constant device argument of the
+  graph takes the device of an input tensor, so the module also runs on a GPU. The
+  Python evaluator takes the checkpoint: the `forward` of the traced module raises.
+- **Neighbor list in LAMMPS.** A model that does not mix types gets its slots grouped
+  by the neighbor type. A model that mixes types (DPA4C) takes the list as DeePMD
+  formats it: the neighbors within the cutoff, sorted by distance, in the nearest
+  `sel[0]` slots, `-1` padding; the MLU backend of the C++ interface formats the list
+  of LAMMPS that way and hands the extended-to-local mapping with it.
 
 ---
 
@@ -229,3 +257,7 @@ width changes from 1 to `1 + nv` (`dim_uparam` in the metadata).
 - Data: term-list files through the trainer's loader; legacy files unchanged.
 - Energy fittings: conditioning with `1 + nv` columns; slot permutation invariance.
 - The October acceptance scripts must reproduce their recorded numbers.
+- Backends: the mluv model on the pt-expt backend (training on the term-list layout,
+  checkpoint, traced export on the CPU and on a GPU); the mlu fitting in both legacy
+  layouts on pt-expt; a pt model with a DPA4C descriptor (training, eager evaluation,
+  traced export).

@@ -613,6 +613,7 @@ class TestCompressedDPA4CZBLBridging:
             source_order,
             source_row_ptr,
             fparam,
+            uparam,
             aparam,
             charge_spin,
         ) = self.sample
@@ -630,6 +631,7 @@ class TestCompressedDPA4CZBLBridging:
             destination_sorted=True,
             do_atomic_virial=True,
             fparam=fparam,
+            uparam=uparam,
             aparam=aparam,
             charge_spin=charge_spin,
         )
