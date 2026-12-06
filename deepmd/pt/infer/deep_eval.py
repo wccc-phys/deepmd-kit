@@ -122,7 +122,10 @@ def _output_def_from_def_script(script: dict) -> ModelOutputDef:
     fitting = script.get("fitting_net") or script.get("fitting") or {}
     fitting_type = fitting.get("type")
     if fitting_type == "mluv":
-        width = 1 + sum(int(nn) for nn in script["descriptor"]["sel"])
+        # the neighbor slots of an atom: one number per neighbor type, or a
+        # single number for a descriptor that mixes types
+        sel = script["descriptor"]["sel"]
+        width = 1 + (int(sel) if isinstance(sel, int) else sum(int(nn) for nn in sel))
         intensive = False
     elif fitting_type == "mlu":
         width = int(fitting.get("task_dim", 1))

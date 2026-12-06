@@ -650,6 +650,22 @@ def test_mluv_trainer_term_table(tmp_path, monkeypatch):
     assert "mae_v" in errors and errors["mae_v"][1] > 0
 
 
+@pytest.mark.parametrize(
+    "sel,width",
+    [(141, 142), ([12], 13), ([12, 12], 25), ([12, 12, 8], 33)],
+)
+def test_output_def_of_a_frozen_mluv_model(sel, width) -> None:
+    """The width of `uparam` follows the descriptor's sel, a list or one number."""
+    from deepmd.pt.infer.deep_eval import (
+        _output_def_from_def_script,
+    )
+
+    script = {"descriptor": {"sel": sel}, "fitting_net": {"type": "mluv"}}
+    defn = _output_def_from_def_script(script)
+    assert defn.get_data()["uparam"].shape == [width]
+    assert defn.get_data()["uparam"].intensive is False
+
+
 def test_mluv_tester_compares_labelled_slots(tmp_path, monkeypatch):
     """The tester compares every labelled V with the prediction of the same slot.
 
