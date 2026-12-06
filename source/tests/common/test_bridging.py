@@ -165,6 +165,24 @@ def test_a_bridged_section_keeps_the_retired_window_for_the_argument_check() -> 
     assert drop_retired_window_options(data) is data
 
 
+@pytest.mark.parametrize(
+    "window",
+    [
+        {"bridging_r_inner": 1.5, "bridging_r_outer": 2.0},
+        {"bridging_fraction_inner": 0.26},
+    ],
+)
+def test_a_bridged_section_with_a_set_window_requires_retraining(window: dict) -> None:
+    # get_model is called directly as well, outside the argument check:
+    # there the expansion is where such a section has to fail, instead of
+    # building a model without the analytical term it was fitted with
+    data = {**_flag_config(), **window}
+    ref = copy.deepcopy(data)
+    with pytest.raises(ValueError, match="requires retraining"):
+        expand_bridging_method(data)
+    assert data == ref
+
+
 def test_every_branch_of_a_multi_task_section_is_filtered_on_its_own() -> None:
     plain = {"type": "dpa4", "bridging_method": "None", **_RETIRED_MODEL_WINDOW}
     bridged = {**_flag_config(), **_RETIRED_MODEL_WINDOW}

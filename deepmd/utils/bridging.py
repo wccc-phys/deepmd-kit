@@ -338,8 +338,10 @@ def expand_bridging_method(data: dict) -> dict:
     ------
     ValueError
         If ``bridging_method`` is set on a model type that does not
-        support it, or if ``pair_exclude_types`` and
-        ``descriptor.exclude_types`` are both given and differ.
+        support it, if the section sets a retired bridging-window
+        option (such a model requires retraining), or if
+        ``pair_exclude_types`` and ``descriptor.exclude_types`` are both
+        given and differ.
     """
     method = str(data.get("bridging_method", "none"))
     if method.lower() in ("none", ""):
@@ -351,6 +353,20 @@ def expand_bridging_method(data: dict) -> dict:
             f"'dpa4'/'sezm' model types, but got type {model_type!r}. "
             'Spell the composition explicitly with `type: "linear_ener"` '
             "and an `inner_potential` sub-model instead."
+        )
+    # The argument check rejects a bridged section that still sets a
+    # window option (it was fitted under another composition); get_model is
+    # called directly as well, where dropping the options silently would
+    # evaluate such a model without the analytical term it was fitted with.
+    retired = sorted(key for key in _RETIRED_WINDOW_KEYS if data.get(key) is not None)
+    if retired:
+        raise ValueError(
+            "The model section sets "
+            + ", ".join(retired)
+            + " together with `bridging_method`: it was fitted under the previous "
+            "bridging implementation, whose switching window the truncated "
+            "analytical potential and the contact clamp replaced. Such a "
+            "checkpoint requires retraining; the options are no longer read."
         )
     data = copy.deepcopy(data)
     options = concise_bridging_options(data)
