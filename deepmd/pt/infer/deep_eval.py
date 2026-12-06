@@ -16,6 +16,7 @@ import torch
 
 from deepmd.dpmodel.common import PRECISION_DICT as NP_PRECISION_DICT
 from deepmd.dpmodel.output_def import (
+    FittingOutputDef,
     ModelOutputDef,
     OutputVariableCategory,
     OutputVariableDef,
@@ -111,6 +112,40 @@ _EMBEDDING_DTYPE_TO_TORCH = {
     "fp32": torch.float32,
     "fp64": torch.float64,
 }
+
+
+def _output_def_from_def_script(script: dict) -> ModelOutputDef:
+    """Output definition of a model with a Hubbard-parameter output, read from
+    its model definition script (a frozen TorchScript model hands out an
+    object of a scripted class that a fresh process cannot name).
+    """
+    fitting = script.get("fitting_net") or script.get("fitting") or {}
+    fitting_type = fitting.get("type")
+    if fitting_type == "mluv":
+        width = 1 + sum(int(nn) for nn in script["descriptor"]["sel"])
+        intensive = False
+    elif fitting_type == "mlu":
+        width = int(fitting.get("task_dim", 1))
+        intensive = bool(fitting.get("intensive", True))
+    else:
+        raise NotImplementedError(
+            f"the output definition of a frozen model with a fitting of type "
+            f"{fitting_type!r} is not available"
+        )
+    return ModelOutputDef(
+        FittingOutputDef(
+            [
+                OutputVariableDef(
+                    "uparam",
+                    [width],
+                    reducible=True,
+                    r_differentiable=False,
+                    c_differentiable=False,
+                    intensive=intensive,
+                )
+            ]
+        )
+    )
 
 
 def _rebuild_from_state_dict(model: torch.nn.Module, state_dict: dict) -> None:
@@ -696,7 +731,12 @@ class DeepEval(DeepEvalBackend):
 
     def get_model_output_def(self) -> ModelOutputDef:
         """Output definition of the loaded model."""
-        return self.dp.model["Default"].model_output_def()
+        # The scripted method returns an object of a scripted class; that
+        # class has to be scripted in this process too (it is, when the model
+        # was scripted here; a frozen model loaded from disk lacks it).
+        if str(self.model_path).endswith(".pt"):
+            return self.dp.model["Default"].model_output_def()
+        return _output_def_from_def_script(self.model_def_script)
 
     def _get_request_defs(self, atomic: bool) -> list[OutputVariableDef]:
         """Get the requested output definitions.

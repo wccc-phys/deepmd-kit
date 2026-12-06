@@ -22,6 +22,15 @@ ComputeDeepmdU::ComputeDeepmdU(LAMMPS* lmp, int narg, char** arg)
   if (narg != 3) {
     error->all(FLERR, "Illegal compute deepmd/u command");
   }
+  // A fix or dump that uses the per-atom columns is checked when it is
+  // defined, before this compute is initialized; the width of an MLUV
+  // prediction is known as soon as the pair style is set.
+  auto* pair_at_construction = dynamic_cast<PairDeepMD*>(lmp->force->pair);
+  if (pair_at_construction != nullptr &&
+      pair_at_construction->get_mlu_dim_uparam() > 1) {
+    peratom_flag = 1;
+    size_peratom_cols = pair_at_construction->get_mlu_dim_uparam();
+  }
   scalar_flag = 1;
   extscalar = 1;
   timeflag = 1;

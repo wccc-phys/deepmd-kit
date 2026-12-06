@@ -848,6 +848,11 @@ void PairDeepMD::settings(int narg, char** arg) {
     try {
       mlu_model.init(mlu_model_file, get_node_rank(),
                      get_file_content(mlu_model_file));
+// The width of the prediction is known from here on; compute deepmd/u
+// reads it when it is initialized, before the first step.
+#ifdef DEEPMD_HAS_MLU_MODEL
+      mlu_dim_uparam = mlu_model.dim_uparam();
+#endif
     } catch (deepmd_compat::deepmd_exception& e) {
       error->one(FLERR, e.what());
     }
@@ -859,10 +864,12 @@ void PairDeepMD::settings(int narg, char** arg) {
       error->all(FLERR,
                  "MLU model var_name is not 'uparam' — expected an MLU model");
     }
-    // The per-atom prediction is fed to the energy model's uparam slot,
-    // so both must agree on the node-level width. A plain DP+U model
-    // carries no uparam slot (dim_uparam == 0) and takes none.
-    if (dim_uparam > 0 && mlu_model.dim_uparam() != dim_uparam) {
+    // The per-atom prediction is fed to the energy model's uparam slot, so
+    // both must agree on the node-level width. An energy model with a single
+    // uparam takes the U column of an MLUV prediction; its V entries stay
+    // with compute deepmd/u. A plain DP model carries no uparam slot
+    // (dim_uparam == 0) and takes none.
+    if (dim_uparam > 1 && mlu_model.dim_uparam() != dim_uparam) {
       error->all(FLERR,
                  "MLU model dim_uparam (" +
                      std::to_string(mlu_model.dim_uparam()) +

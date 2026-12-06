@@ -686,6 +686,16 @@ void PairDeepMDKokkos<DeviceType>::compute(int eflag, int vflag) {
         static_cast<int>(mlu_h_ilist.extent(0)),
         const_cast<int*>(mlu_h_ilist.data()),
         const_cast<int*>(mlu_h_numneigh.data()), mlu_firstneigh.data());
+    // Owner mapping (extended atom -> local index) for a model that gathers
+    // the descriptor of a neighbor through the atom map (MLUV).
+    if (comm->nprocs == 1 && atom->map_style != Atom::MAP_NONE) {
+      const int mlu_nall = nlocal + atom->nghost;
+      std::vector<int> mlu_mapping(mlu_nall, -1);
+      for (int ii = 0; ii < mlu_nall; ++ii) {
+        mlu_mapping[ii] = atom->map(atom->tag[ii]);
+      }
+      mlu_lmp_list.set_mapping(mlu_mapping.data());
+    }
     compute_mlu_model(mlu_lmp_list, neighbor->ago);
 #else
     error->all(FLERR, "mlu_model requires the C++ API (DP_USE_CXX_API)");

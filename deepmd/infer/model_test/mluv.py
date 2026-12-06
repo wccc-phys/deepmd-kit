@@ -331,8 +331,8 @@ class MLUVTester(ModelTester):
                     _detail_output_path(context, ".u.out", frame=frame),
                     np.hstack(
                         (
-                            u_label[index][um].reshape(-1, 1),
-                            u_pred[index][um].reshape(-1, 1),
+                            u_label[index][um].reshape(-1, 1).cpu().numpy(),
+                            u_pred[index][um].reshape(-1, 1).cpu().numpy(),
                         )
                     ),
                     header=f"{context.system} - {frame}: data_u pred_u",
@@ -344,8 +344,8 @@ class MLUVTester(ModelTester):
                         _detail_output_path(context, ".v.out", frame=frame),
                         np.hstack(
                             (
-                                v_label[index][vm].reshape(-1, 1),
-                                v_pred[index][vm].reshape(-1, 1),
+                                v_label[index][vm].reshape(-1, 1).cpu().numpy(),
+                                v_pred[index][vm].reshape(-1, 1).cpu().numpy(),
                             )
                         ),
                         header=f"{context.system} - {frame}: data_v pred_v",

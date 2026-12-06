@@ -154,6 +154,35 @@ at::Tensor cell_tensor(const std::vector<double>& box) {
   return cell;
 }
 
+/**
+ * @brief The uparam rows handed to the model.  An atomic-mode model takes
+ * one row per local atom, so a single row (a uniform setting or the stored
+ * default) is repeated for every local atom.
+ *
+ * @param uparam Rows supplied by the caller.
+ * @param atomic Whether the model takes one row per local atom.
+ * @param duparam Width of a row.
+ * @param nloc Number of local atoms.
+ * @return The rows to hand to the model.
+ */
+template <typename VALUETYPE>
+std::vector<VALUETYPE> expand_uniform_uparam(
+    const std::vector<VALUETYPE>& uparam,
+    const bool atomic,
+    const int duparam,
+    const int nloc) {
+  if (!atomic || uparam.empty() ||
+      static_cast<int>(uparam.size()) != duparam || nloc <= 0) {
+    return uparam;
+  }
+  std::vector<VALUETYPE> rows;
+  rows.reserve(static_cast<std::size_t>(nloc) * uparam.size());
+  for (int ii = 0; ii < nloc; ++ii) {
+    rows.insert(rows.end(), uparam.begin(), uparam.end());
+  }
+  return rows;
+}
+
 }  // namespace
 
 void DeepPotPTExpt::translate_error(std::function<void()> f) {
@@ -281,6 +310,10 @@ void DeepPotPTExpt::init(const std::string& model,
       default_uparam_.push_back(v.as_double());
     }
   }
+  // An atomic-mode model takes one uparam row per local atom (the export
+  // shapes its conditioning input that way); a single row is repeated.
+  uparam_atomic_ = metadata.obj_val.count("uparam_mode") &&
+                  metadata["uparam_mode"].as_string() == "atomic";
   default_chg_spin_ = read_default_chg_spin(metadata, dchgspin);
   chg_spin_table_ranges_ = read_chg_spin_table_ranges(metadata, dchgspin);
   check_charge_spin_domain(default_chg_spin_, chg_spin_table_ranges_);
@@ -1296,22 +1329,23 @@ void DeepPotPTExpt::compute(ENERGYVTYPE& ener,
 
   at::Tensor uparam_tensor;
   if (duparam > 0) {
-    auto uparam_default =
-        has_default_uparam_
-            ? torch::from_blob(
-                  const_cast<double*>(default_uparam_.data()),
-                  {1, static_cast<std::int64_t>(default_uparam_.size())},
-                  torch::TensorOptions().dtype(torch::kFloat64))
-                  .clone()
-                  .to(device)
-            : torch::zeros(
-                  {1, 1},
-                  torch::TensorOptions().dtype(torch::kFloat64).device(device));
+    // The rows of the caller, else the stored default; an atomic-mode
+    // model takes one row per local atom, so a single row is repeated.
+    std::vector<VALUETYPE> uparam_rows;
+    if (!uparam.empty()) {
+      uparam_rows = uparam;
+    } else if (has_default_uparam_ && !default_uparam_.empty()) {
+      uparam_rows.assign(default_uparam_.begin(), default_uparam_.end());
+    }
+    uparam_rows =
+        expand_uniform_uparam(uparam_rows, uparam_atomic_, duparam, nloc);
     uparam_tensor =
-        uparam.empty()
-            ? uparam_default
-            : torch::from_blob(const_cast<VALUETYPE*>(uparam.data()),
-                               {1, static_cast<std::int64_t>(uparam.size())},
+        uparam_rows.empty()
+            ? torch::zeros(
+                  {1, 1},
+                  torch::TensorOptions().dtype(torch::kFloat64).device(device))
+            : torch::from_blob(const_cast<VALUETYPE*>(uparam_rows.data()),
+                               {1, static_cast<std::int64_t>(uparam_rows.size())},
                                valuetype_options)
                   .to(torch::kFloat64)
                   .clone()
@@ -1996,22 +2030,23 @@ void DeepPotPTExpt::compute(ENERGYVTYPE& ener,
 
   at::Tensor uparam_tensor;
   if (duparam > 0) {
-    auto uparam_default =
-        has_default_uparam_
-            ? torch::from_blob(
-                  const_cast<double*>(default_uparam_.data()),
-                  {1, static_cast<std::int64_t>(default_uparam_.size())},
-                  torch::TensorOptions().dtype(torch::kFloat64))
-                  .clone()
-                  .to(device)
-            : torch::zeros(
-                  {1, 1},
-                  torch::TensorOptions().dtype(torch::kFloat64).device(device));
+    // The rows of the caller, else the stored default; an atomic-mode
+    // model takes one row per local atom, so a single row is repeated.
+    std::vector<VALUETYPE> uparam_rows;
+    if (!uparam.empty()) {
+      uparam_rows = uparam;
+    } else if (has_default_uparam_ && !default_uparam_.empty()) {
+      uparam_rows.assign(default_uparam_.begin(), default_uparam_.end());
+    }
+    uparam_rows =
+        expand_uniform_uparam(uparam_rows, uparam_atomic_, duparam, nloc);
     uparam_tensor =
-        uparam.empty()
-            ? uparam_default
-            : torch::from_blob(const_cast<VALUETYPE*>(uparam.data()),
-                               {1, static_cast<std::int64_t>(uparam.size())},
+        uparam_rows.empty()
+            ? torch::zeros(
+                  {1, 1},
+                  torch::TensorOptions().dtype(torch::kFloat64).device(device))
+            : torch::from_blob(const_cast<VALUETYPE*>(uparam_rows.data()),
+                               {1, static_cast<std::int64_t>(uparam_rows.size())},
                                valuetype_options)
                   .to(torch::kFloat64)
                   .clone()
@@ -2793,20 +2828,22 @@ void DeepPotPTExpt::compute_edges_gpu_impl(double* d_atom_energy,
     } else {
       fparam_tensor = torch::zeros({0}, opt_f64);
     }
-    // uparam falls back to the model default when the caller supplies none
-    // (the only parameter with a default at this seam).
+    // The rows of the caller, else the stored default (the only parameter
+    // with a default at this seam); an atomic-mode model takes one row per
+    // local atom, so a single row is repeated.
+    std::vector<double> uparam_rows;
+    if (!uparam_.empty()) {
+      uparam_rows = uparam_;
+    } else if (has_default_uparam_ && !default_uparam_.empty()) {
+      uparam_rows = default_uparam_;
+    }
+    uparam_rows =
+        expand_uniform_uparam(uparam_rows, uparam_atomic_, duparam, nloc);
     at::Tensor uparam_tensor =
-        uparam_.empty()
-            ? (has_default_uparam_
-                   ? torch::from_blob(
-                         const_cast<double*>(default_uparam_.data()),
-                         {1, static_cast<std::int64_t>(default_uparam_.size())},
-                         opt_f64_cpu)
-                         .clone()
-                         .to(device)
-                   : torch::zeros({1, 1}, opt_f64_cpu.device(device)))
-            : torch::from_blob(const_cast<double*>(uparam_.data()),
-                               {1, static_cast<std::int64_t>(uparam_.size())},
+        uparam_rows.empty()
+            ? torch::zeros({1, 1}, opt_f64_cpu.device(device))
+            : torch::from_blob(const_cast<double*>(uparam_rows.data()),
+                               {1, static_cast<std::int64_t>(uparam_rows.size())},
                                opt_f64_cpu)
                   .clone()
                   .to(device);

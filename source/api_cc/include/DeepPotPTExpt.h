@@ -513,6 +513,9 @@ class DeepPotPTExpt : public DeepPotBackend {
   bool has_default_uparam_ = false;
   std::vector<double> default_uparam_;
   std::vector<double> uparam_;
+  // The model takes one uparam row per local atom (an atomic-mode DP+U
+  // model); a uniform setting is repeated for every local atom.
+  bool uparam_atomic_ = false;
   std::vector<double> default_chg_spin_;
   /** Half-open row range of each charge-state value, from the archive. */
   std::vector<std::pair<double, double> > chg_spin_table_ranges_;

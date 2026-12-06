@@ -301,6 +301,11 @@ def _collect_metadata(
         "default_fparam": _to_py_list(model.get_default_fparam()),
         "has_default_uparam": bool(model.has_default_uparam()),
         "default_uparam": _to_py_list(model.get_default_uparam()),
+        # an atomic-mode model takes one uparam row per local atom; the
+        # C++ interface repeats a uniform setting with this mark
+        "uparam_mode": str(
+            model.get_uparam_mode() if hasattr(model, "get_uparam_mode") else "frame"
+        ),
         "default_chg_spin": _to_py_list(model.get_default_chg_spin()),
         "output_keys": list(output_keys),
         "fitting_output_defs": fitting_output_defs,
