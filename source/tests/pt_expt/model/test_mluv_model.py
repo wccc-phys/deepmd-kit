@@ -350,3 +350,29 @@ def test_mlu_legacy_layouts(tmp_path, monkeypatch, intensive):
             rows = np.loadtxt(path, skiprows=1, ndmin=2)
             assert rows.shape == (NATOMS, 2)
             assert np.isfinite(rows).all()
+
+
+def test_fitting_setup_leaves_other_models_untouched():
+    """The start-up of the trainer sets an mluv fitting up from the data.  A
+    model without such a fitting is left untouched: a bridged linear
+    composition has no ``fitting_net`` on its atomic model, and asking it
+    for one stopped every bridged training on this backend.
+    """
+    from types import (
+        SimpleNamespace,
+    )
+
+    from deepmd.pt_expt.train.training import (
+        setup_fitting_from_data,
+    )
+
+    for atomic_model in (
+        SimpleNamespace(),
+        SimpleNamespace(fitting_net=SimpleNamespace(requires_pair_geometry=False)),
+        SimpleNamespace(fitting_net=object()),
+    ):
+        model = SimpleNamespace(atomic_model=atomic_model)
+        # nothing is asked of the model: no AttributeError
+        setup_fitting_from_data(
+            model, {"training_data": {"systems": []}}, {"type_map": ["Fe"]}
+        )

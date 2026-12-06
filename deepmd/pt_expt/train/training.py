@@ -525,6 +525,42 @@ def get_loss(
         raise ValueError(f"Unsupported loss type for pt_expt: {loss_type}")
 
 
+def setup_fitting_from_data(
+    model: Any, training_params: dict, model_params: dict
+) -> None:
+    """Set up the parts of a fitting that the training data shapes.
+
+    ``mluv`` reads the Hubbard channel table, the number of term rows and the
+    U and V statistics from the term tables of the training data, before the
+    loss and the data requirements (the width of the uparam label depends on
+    the number of rows) are built.  A model without such a fitting -- any
+    other model, a bridged linear composition included -- is left untouched.
+    """
+    fitting = getattr(getattr(model, "atomic_model", None), "fitting_net", None)
+    if not getattr(fitting, "requires_pair_geometry", False):
+        return
+    # The scan reads the term tables of the systems and takes one entry per
+    # system with its folder and its numpy data; the batched data system of
+    # the trainer is not built for that.
+    type_map = list(model_params["type_map"])
+    setup_mluv_from_data(
+        model,
+        SimpleNamespace(
+            systems=[
+                SimpleNamespace(
+                    system=str(path),
+                    data_system=DeepmdData(str(path), type_map=type_map),
+                )
+                for path in training_params["training_data"]["systems"]
+            ]
+        ),
+    )
+    # The output definition of the fitting grows with its neighbor slots (one
+    # U followed by nv V per atom): the arrays of output statistics are sized
+    # after the channels are set.
+    model.atomic_model.init_out_stat()
+
+
 def get_additional_data_requirement(_model: Any) -> list[DataRequirementItem]:
     # Conditioning parameters (fparam/uparam/aparam/charge_spin) come from
     # the FittingParams registry -- one place to add a new parameter.
@@ -2106,39 +2142,20 @@ class Trainer(AbstractTrainer):
                     self.models[model_key].set_case_embd(case_embd_index[model_key])
         self.model = self.models if self.multi_task else self.models[DEFAULT_TASK_KEY]
 
-        # MLUV: read the Hubbard channel table, nmax and the U and V statistics
-        # from the term tables of the training data, before the loss and the
-        # data requirements (the width of the uparam label depends on nmax)
-        # are built.  Models of other fittings are left untouched.
+        # MLUV: the channel table, the number of term rows and the U and V
+        # statistics come from the term tables of the training data, before
+        # the loss and the data requirements are built; the models of other
+        # fittings are left untouched.
         for model_key in self.model_keys:
-            _fitting = self.models[model_key].atomic_model.fitting_net
-            if not getattr(_fitting, "requires_pair_geometry", False):
-                continue
-            _task_params = (
-                training_params["data_dict"][model_key]
-                if self.multi_task
-                else training_params
-            )
-            # The scan reads the term tables of the systems and takes one
-            # entry per system with its folder and its numpy data; the
-            # batched data system of this trainer is not built for that.
-            _type_map = list(self.model_params_by_task[model_key]["type_map"])
-            setup_mluv_from_data(
+            setup_fitting_from_data(
                 self.models[model_key],
-                SimpleNamespace(
-                    systems=[
-                        SimpleNamespace(
-                            system=str(_path),
-                            data_system=DeepmdData(str(_path), type_map=_type_map),
-                        )
-                        for _path in _task_params["training_data"]["systems"]
-                    ]
+                (
+                    training_params["data_dict"][model_key]
+                    if self.multi_task
+                    else training_params
                 ),
+                self.model_params_by_task[model_key],
             )
-            # The output definition of the fitting grows with its neighbor
-            # slots (one U followed by nv V per atom): the arrays of output
-            # statistics are sized after the channels are set.
-            self.models[model_key].atomic_model.init_out_stat()
 
         # Loss ----------------------------------------------------------------
         self.losses: dict[str, EnergyLoss] = {}
