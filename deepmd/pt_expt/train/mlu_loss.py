@@ -2,6 +2,9 @@
 """The MLU and MLUV losses for the trainer of the pt_expt backend."""
 
 import weakref
+from collections.abc import (
+    Callable,
+)
 from typing import (
     Any,
 )
@@ -18,14 +21,56 @@ from deepmd.pt.loss.mluv import (
 __all__ = ["MLULossExpt", "MLUVLossExpt"]
 
 
+def _model_getter(model: Any) -> Callable[[], Any]:
+    """A callable that gives the model, or None once it is gone: a weak
+    reference where the object admits one, else the object itself (not
+    registered as a submodule either way, so it stays out of the parameters
+    and of the state dict of the loss).
+    """
+    if model is None:
+        return lambda: None
+    try:
+        ref = weakref.ref(model)
+    except TypeError:
+        # not weakly referenceable (a plain namespace of a test)
+        return lambda: model
+    return ref
+
+
 class MLULossExpt(MLULoss):
     """The MLU loss behind the loss interface of the pt_expt backend.
 
     The property loss the trainer took for ``mlu`` asks for one label per
     frame; the per-atom layout of the atomic mode (``uparam.npy`` of shape
     ``(nf, natoms)``, read as ``atom_uparam``) has its own requirement,
-    which this loss carries.  Frame mode is trained as before.
+    which this loss carries.  In the atomic mode the loss is taken in the
+    output statistics of the atoms' types, as the loss of the pt backend
+    takes it: the model predicts the mean U of the type plus the deviation
+    of the type times the network output, and an error counts in units of
+    that deviation whatever the element -- taken in eV, the elements with a
+    large deviation (Cu, Ni) would take the step and Au, UO2 or CeO2 would
+    keep the mean U of their element.  Frame mode is trained as before.
+
+    Parameters
+    ----------
+    model : torch.nn.Module or None
+        The model whose output statistics normalize the atomic loss.  The
+        loss keeps a reference to it, not a submodule.
     """
+
+    def __init__(
+        self, *args: Any, model: torch.nn.Module | None = None, **kwargs: Any
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        # object.__setattr__: a module would be registered as a submodule
+        object.__setattr__(self, "_model_get", _model_getter(model))
+
+    @property
+    def takes_atom_types(self) -> bool:
+        """Whether the loss reads the types of the atoms of the batch (the
+        trainer hands them over with the prediction).
+        """
+        return not self.intensive
 
     def call(
         self,
@@ -43,6 +88,19 @@ class MLULossExpt(MLULoss):
             if label.shape != pred.shape:
                 label_dict = {**label_dict, key: label.reshape(pred.shape)}
         return super().call(learning_rate, natoms, model_dict, label_dict, mae)
+
+    def _statistics(
+        self, pred: Any, has_u: Any, model_dict: dict[str, Any]
+    ) -> tuple[Any, Any]:
+        model = self._model_get()
+        types = model_dict.get("atom_types")
+        if self.intensive or model is None or types is None or self.out_std is not None:
+            return super()._statistics(pred, has_u, model_dict)
+        # the per-type statistics the model applies to its output
+        out_std = model.atomic_model.out_std[0]
+        out_bias = model.atomic_model.out_bias[0]
+        types = types.reshape(-1)[has_u]
+        return out_std[types].reshape(-1), out_bias[types].reshape(-1)
 
     @property
     def training_metric_names(self) -> tuple[str, ...]:
@@ -79,9 +137,7 @@ class MLUVLossExpt(MLUVLoss):
     ) -> None:
         super().__init__(*args, **kwargs)
         # object.__setattr__: a module would be registered as a submodule
-        object.__setattr__(
-            self, "_model_ref", weakref.ref(model) if model is not None else None
-        )
+        object.__setattr__(self, "_model_get", _model_getter(model))
 
     @property
     def training_metric_names(self) -> tuple[str, ...]:
@@ -105,7 +161,7 @@ class MLUVLossExpt(MLUVLoss):
         label: dict[str, torch.Tensor],
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """The loss of a prediction the trainer has made."""
-        model = self._model_ref() if self._model_ref is not None else None
+        model = self._model_get()
         if model is None:
             raise RuntimeError(
                 "The mluv loss needs the model whose fitting holds the channel "

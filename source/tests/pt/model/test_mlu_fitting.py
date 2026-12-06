@@ -172,3 +172,50 @@ def test_mlu_loss_forward_atomic():
     assert "atom_uparam" in model_pred
     assert loss.ndim == 0
     assert "mae" in more_loss
+
+
+class _FakeModel:
+    """Answers the per-atom prediction and carries the output statistics."""
+
+    def __init__(self, pred, out_std, out_bias) -> None:
+        from types import (
+            SimpleNamespace,
+        )
+
+        self.pred = pred
+        self.atomic_model = SimpleNamespace(out_std=out_std, out_bias=out_bias)
+
+    def __call__(self, **kwargs) -> dict:
+        return {"atom_uparam": self.pred}
+
+
+def test_mlu_loss_atomic_takes_types_and_leaves_out_zero_labels():
+    """In the atomic mode the loss is taken in the statistics of each atom's
+    type, and an atom that carries no U (the label 0) is left out.
+    """
+
+    def t(data) -> torch.Tensor:
+        return torch.tensor(data, device=DEVICE)
+
+    atype = t([[0, 1, 2, 1], [2, 0, 1, 0]])
+    label = t([[[3.0], [0.0], [5.0], [4.0]], [[0.0], [3.5], [4.5], [3.2]]])
+    pred = t([[[3.2], [9.0], [5.4], [3.6]], [[7.0], [3.1], [4.9], [3.4]]])
+    loss_fn = MLULoss(intensive=False, task_dim=1, loss_func="mae", metric=["mae"])
+    model = _FakeModel(pred, t([[[0.5], [2.0], [1.0]]]), t([[[3.0], [4.0], [5.0]]]))
+    model_pred, loss, more_loss = loss_fn(
+        {"atype": atype}, model, {"atom_uparam": label}, natoms=4
+    )
+    # |label - pred| / std of the atom's type, summed over the atoms with a U
+    expected = sum([0.2 / 0.5, 0.4 / 1.0, 0.4 / 2.0, 0.4 / 0.5, 0.4 / 2.0, 0.2 / 0.5])
+    torch.testing.assert_close(loss, t(expected).to(loss.dtype), rtol=1e-5, atol=1e-6)
+    # the metric stays in eV
+    torch.testing.assert_close(
+        more_loss["mae"], t(2.0 / 6).to(more_loss["mae"].dtype), rtol=1e-5, atol=1e-6
+    )
+
+    # a batch without a U on any atom: nothing to train on or report
+    model_pred, loss, more_loss = loss_fn(
+        {"atype": atype}, model, {"atom_uparam": torch.zeros_like(label)}, natoms=4
+    )
+    assert float(loss) == 0.0
+    assert float(more_loss["mae"]) == 0.0

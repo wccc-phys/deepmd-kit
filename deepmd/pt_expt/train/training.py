@@ -505,12 +505,13 @@ def get_loss(
         # MLU predicts the Hubbard U (var_name "uparam"): one value per
         # frame, or one per atom in the atomic mode, whose label the mlu
         # loss requires in its own layout (the property loss takes one
-        # label per frame).
+        # label per frame) and where it is taken in the output statistics
+        # of the atoms' types, which the model carries.
         loss_params.pop("type", None)
         loss_params["task_dim"] = _model.get_task_dim()
         loss_params["var_name"] = _model.get_var_name()
         loss_params["intensive"] = _model.get_intensive()
-        return MLULossExpt(**loss_params)
+        return MLULossExpt(**loss_params, model=_model)
     elif loss_type == "mluv":
         # nmax (the number of term rows per frame) comes from the data; the
         # trainer has set it on the fitting at start-up

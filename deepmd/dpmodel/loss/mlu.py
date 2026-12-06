@@ -3,7 +3,8 @@
 
 See ``deepmd.pt.loss.mlu`` for design notes. The atomic-mode label has shape
 ``(N, natoms, 1)``; the model produces a per-atom prediction under the key
-``atom_uparam``. Frame-mode label has shape ``(N, 1)``; the model produces a
+``atom_uparam``, and an atom that carries no U has the label 0 and is left
+out of the loss. Frame-mode label has shape ``(N, 1)``; the model produces a
 per-frame prediction under ``uparam``.
 """
 
@@ -69,6 +70,34 @@ class MLULoss(Loss):
         self.out_bias = out_bias
         self.out_std = out_std
 
+    def _statistics(
+        self, pred: Array, has_u: Array | None, model_dict: dict[str, Array]
+    ) -> tuple[Array, Array]:
+        """The output bias and deviation the loss is taken in: those given to
+        the loss, else no bias and unit deviation (the loss in eV).
+
+        Parameters
+        ----------
+        pred : Array
+            The prediction the loss compares, flattened in the atomic mode.
+        has_u : Array or None
+            In the atomic mode, whether each atom of the batch carries a U
+            (the selection that produced ``pred``); None in the frame mode.
+        model_dict : dict
+            What the model returned for the batch.
+        """
+        xp = array_api_compat.array_namespace(pred)
+        dev = array_api_compat.device(pred)
+        if self.out_std is not None:
+            out_std = xp.asarray(self.out_std, dtype=pred.dtype, device=dev)
+        else:
+            out_std = xp.ones((self.task_dim,), dtype=pred.dtype, device=dev)
+        if self.out_bias is not None:
+            out_bias = xp.asarray(self.out_bias, dtype=pred.dtype, device=dev)
+        else:
+            out_bias = xp.zeros((self.task_dim,), dtype=pred.dtype, device=dev)
+        return out_std, out_bias
+
     def call(
         self,
         learning_rate: float,
@@ -91,14 +120,16 @@ class MLULoss(Loss):
         xp = array_api_compat.array_namespace(pred)
         dev = array_api_compat.device(pred)
 
-        if self.out_std is not None:
-            out_std = xp.asarray(self.out_std, dtype=pred.dtype, device=dev)
-        else:
-            out_std = xp.ones((self.task_dim,), dtype=pred.dtype, device=dev)
-        if self.out_bias is not None:
-            out_bias = xp.asarray(self.out_bias, dtype=pred.dtype, device=dev)
-        else:
-            out_bias = xp.zeros((self.task_dim,), dtype=pred.dtype, device=dev)
+        has_u = None
+        if not self.intensive:
+            # An atom that carries no U has the label 0: it is left out of the
+            # loss (its prediction is free), as it is of the reported error,
+            # and it has no statistics to normalize by.
+            has_u = xp.reshape(label, (-1,)) != 0
+            pred = xp.reshape(pred, (-1,))[has_u]
+            label = xp.reshape(label, (-1,))[has_u]
+
+        out_std, out_bias = self._statistics(pred, has_u, model_dict)
 
         loss = xp.zeros((), dtype=pred.dtype, device=dev)
         more_loss = {}
@@ -125,6 +156,12 @@ class MLULoss(Loss):
             loss = loss + xp.mean(xp.abs((label - pred) / (label + 1e-3)))
         else:
             raise RuntimeError(f"Unknown loss function : {self.loss_func}")
+
+        if label.shape[0] == 0:
+            # no atom of the batch carries a U: nothing to report
+            for name in self.metric:
+                more_loss[name] = xp.zeros((), dtype=pred.dtype, device=dev)
+            return loss, more_loss
 
         if "smooth_mae" in self.metric:
             abs_raw = xp.abs(label - pred)

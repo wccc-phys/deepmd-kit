@@ -219,10 +219,16 @@ class ModelWrapper(torch.nn.Module):
             # frame's own from ``model_pred["n_node"]``; terms that cannot
             # express themselves per frame refuse such a batch instead.
             natoms = atype.shape[-1]
-            loss, more_loss = self.loss[task_key](
+            loss_fn = self.loss[task_key]
+            loss_input = model_pred
+            if getattr(loss_fn, "takes_atom_types", False):
+                # a loss that normalizes by the statistics of the atoms'
+                # types reads them next to the prediction
+                loss_input = {**model_pred, "atom_types": input_dict["atype"]}
+            loss, more_loss = loss_fn(
                 cur_lr,
                 natoms,
-                model_pred,
+                loss_input,
                 label,
             )
             return model_pred, loss, more_loss

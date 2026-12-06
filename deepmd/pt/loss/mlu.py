@@ -117,23 +117,43 @@ class MLULoss(TaskLoss):
             assert pred.shape == target.shape, (
                 f"MLU atomic mode shape mismatch: pred {pred.shape} vs label {target.shape}"
             )
+            # An atom that carries no U has the label 0: it is left out of
+            # the loss (its prediction is free), as it is of the reported
+            # error, and it has no statistics to normalize by.
+            has_u = (target != 0).reshape(-1)
+            pred, target = pred.reshape(-1)[has_u], target.reshape(-1)[has_u]
+            types = input_dict["atype"].reshape(-1)[has_u]
 
         # out_std / out_bias come from compute_output_stats on the model.
-        if self.out_std is None:
-            out_std = model.atomic_model.out_std[0][0]
-        else:
-            out_std = torch.tensor(
-                self.out_std, dtype=env.GLOBAL_PT_FLOAT_PRECISION, device=env.DEVICE
-            )
-        if self.out_bias is None:
-            out_bias = model.atomic_model.out_bias[0][0]
-        else:
-            out_bias = torch.tensor(
-                self.out_bias, dtype=env.GLOBAL_PT_FLOAT_PRECISION, device=env.DEVICE
-            )
+        ntypes = model.atomic_model.out_bias.shape[1]
+
+        def per_type(stat_model: torch.Tensor, stat_given: list | None) -> torch.Tensor:
+            """The statistic of every atom's type in the atomic mode; that of
+            the first type in the frame mode (its prediction is the mean
+            over atoms of every type).
+            """
+            if stat_given is None:
+                stat = stat_model[0].reshape(-1)
+            else:
+                stat = torch.tensor(
+                    stat_given, dtype=env.GLOBAL_PT_FLOAT_PRECISION, device=env.DEVICE
+                ).reshape(-1)
+            if not self.intensive and stat.numel() == ntypes and ntypes > 1:
+                return stat[types]
+            return stat[0]
+
+        out_std = per_type(model.atomic_model.out_std, self.out_std)
+        out_bias = per_type(model.atomic_model.out_bias, self.out_bias)
 
         loss = torch.zeros(1, dtype=env.GLOBAL_PT_FLOAT_PRECISION, device=env.DEVICE)[0]
         more_loss: dict[str, torch.Tensor] = {}
+        if target.numel() == 0:
+            # no atom of the batch carries a U: nothing to train on or report
+            return (
+                model_pred,
+                loss,
+                {name: loss.detach().clone() for name in self.metric},
+            )
 
         norm_pred = (pred - out_bias) / out_std
         norm_target = (target - out_bias) / out_std

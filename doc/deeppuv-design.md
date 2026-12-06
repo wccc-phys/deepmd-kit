@@ -122,6 +122,14 @@ model eager, and its freeze entry point traces a property model (section 7).
 Predicts U from the descriptor and `fparam` (temperature). Frame mode and atomic mode
 read the legacy layouts. The term-list layout also works: its U terms give the labels.
 
+The loss of the atomic mode is taken in the output statistics of the atoms' types -- the
+mean U of the type and its deviation, which the model computes from the data -- on both
+backends: an error counts in units of the deviation of its element. Taken in eV, the
+elements with a large deviation take every step and the others keep the mean U of their
+element (Au, UO2 and CeO2 of the calibration set stayed at 540 meV; in units of the
+deviation the per-atom error of the set fell to 137 meV). An atom that carries no U has
+the label 0 and is left out of the loss and of the reported error.
+
 ### 3.2 `fitting_net.type = "mluv"` (new)
 
 Predicts U and V. Atomic mode only; `numb_fparam` is the temperature as for `mlu`.

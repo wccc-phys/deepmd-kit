@@ -319,6 +319,22 @@ def test_mlu_legacy_layouts(tmp_path, monkeypatch, intensive):
     ]
     losses = []
     evaluate = trainer.loss.call
+    # the atomic loss is taken in the output statistics of the atoms' types
+    from deepmd.pt_expt.train.mlu_loss import (
+        MLULossExpt,
+    )
+
+    statistics = []
+    take_statistics = MLULossExpt._statistics
+
+    def spy_statistics(self, pred, has_u, model_dict):
+        out_std, out_bias = take_statistics(self, pred, has_u, model_dict)
+        statistics.append(
+            (tuple(out_std.shape), float(out_std.min()), float(out_std.max()))
+        )
+        return out_std, out_bias
+
+    monkeypatch.setattr(MLULossExpt, "_statistics", spy_statistics)
 
     def spy(cur_lr, natoms, model_pred, label):
         loss, more_loss = evaluate(cur_lr, natoms, model_pred, label)
@@ -332,6 +348,15 @@ def test_mlu_legacy_layouts(tmp_path, monkeypatch, intensive):
     assert losses[-1] < losses[0], (
         f"loss did not decrease: {losses[:3]} ... {losses[-3:]}"
     )
+    assert statistics
+    if intensive:
+        # frame mode: no bias and the unit deviation, as before
+        assert all(shape == (1,) and lo == hi == 1.0 for shape, lo, hi in statistics)
+    else:
+        # one deviation per atom that carries a U: that of the atom's type
+        # (Ni and O differ in this toy)
+        assert all(len(shape) == 1 and shape[0] > 1 for shape, lo, hi in statistics)
+        assert any(lo < hi for shape, lo, hi in statistics)
 
     dp = DeepEval(str(tmp_path / "model.ckpt.pt"))
     assert type(dp.deep_eval).__module__ == "deepmd.pt_expt.infer.deep_eval"
@@ -376,3 +401,49 @@ def test_fitting_setup_leaves_other_models_untouched():
         setup_fitting_from_data(
             model, {"training_data": {"systems": []}}, {"type_map": ["Fe"]}
         )
+
+
+def test_mlu_loss_atomic_takes_types_and_leaves_out_zero_labels():
+    """In the atomic mode the loss of this backend is taken in the output
+    statistics of each atom's type, and an atom that carries no U (the label
+    0) is left out; the frame mode takes neither.
+    """
+    from types import (
+        SimpleNamespace,
+    )
+
+    from deepmd.pt_expt.train.mlu_loss import (
+        MLULossExpt,
+    )
+
+    atype = torch.tensor([[0, 1, 2, 1], [2, 0, 1, 0]])
+    # the label comes in as (nf, natoms)
+    label = torch.tensor([[3.0, 0.0, 5.0, 4.0], [0.0, 3.5, 4.5, 3.2]])
+    pred = torch.tensor([[[3.2], [9.0], [5.4], [3.6]], [[7.0], [3.1], [4.9], [3.4]]])
+    model = SimpleNamespace(
+        atomic_model=SimpleNamespace(
+            out_std=torch.tensor([[[0.5], [2.0], [1.0]]]),
+            out_bias=torch.tensor([[[3.0], [4.0], [5.0]]]),
+        )
+    )
+    loss_fn = MLULossExpt(intensive=False, model=model, loss_func="mae", metric=["mae"])
+    assert loss_fn.takes_atom_types
+    loss, more_loss = loss_fn.call(
+        0.0, 4, {"atom_uparam": pred, "atom_types": atype}, {"atom_uparam": label}
+    )
+    # |label - pred| / std of the atom's type, summed over the atoms with a U
+    expected = sum([0.2 / 0.5, 0.4 / 1.0, 0.4 / 2.0, 0.4 / 0.5, 0.4 / 2.0, 0.2 / 0.5])
+    torch.testing.assert_close(loss, torch.tensor(expected))
+    # the metric stays in eV
+    torch.testing.assert_close(more_loss["mae"], torch.tensor(2.0 / 6))
+
+    # the frame mode: in eV, and it does not ask for the types
+    frame = MLULossExpt(intensive=True, model=model, loss_func="mae", metric=["mae"])
+    assert not frame.takes_atom_types
+    loss, more_loss = frame.call(
+        0.0,
+        4,
+        {"uparam": torch.tensor([[3.0], [5.0]])},
+        {"uparam": torch.tensor([[3.2], [4.6]])},
+    )
+    torch.testing.assert_close(loss, torch.tensor(0.6))
