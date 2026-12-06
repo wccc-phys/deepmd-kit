@@ -196,7 +196,8 @@ class MLUVTester(ModelTester):
                 atype_t,
                 rcut,
                 sel,
-                mixed_types=True,
+                # the slot layout of the model, which the prediction uses
+                mixed_types=bool(model.atomic_model.mixed_types()),
                 box=box_t,
             )
         nframes, nloc, nv = nlist.shape
@@ -256,9 +257,13 @@ class MLUVTester(ModelTester):
         dp = self.dp
         var_name = dp.get_var_name()
         assert self.nmax is not None
-        # the frames go in with a per-frame type array, so they are handled
-        # as mixed types whatever the layout of the system on disk is
-        mixed_type = True
+        model = self._model_pieces()
+        # The V prediction sits on the neighbor-list slots of the model,
+        # and their layout is the model's: a model that does not mix types
+        # takes the slots grouped by the neighbor type.  The frames go in
+        # with a per-frame type array (and the list is built ungrouped)
+        # only when the model mixes types.
+        mixed_type = True if model is None else bool(model.atomic_model.mixed_types())
         natoms = len(test_data["type"][0])
         nframes = test_data["box"].shape[0]
 
@@ -266,8 +271,17 @@ class MLUVTester(ModelTester):
         box = test_data["box"] if data.pbc else None
         if mixed_type:
             atype = test_data["type"].reshape([nframes, -1])
+            atype_frames = atype
         else:
-            atype = np.tile(test_data["type"][0], (nframes, 1))
+            # the evaluator takes the types of one frame (a 1-d array) and
+            # repeats them over the batch; the system on disk stores them
+            # once or per frame.  The label geometry needs them per frame.
+            atype = (
+                np.asarray(test_data["type"]).reshape(-1)
+                if np.ndim(test_data["type"]) == 1
+                else np.asarray(test_data["type"][0]).reshape(-1)
+            )
+            atype_frames = np.tile(atype, (nframes, 1))
         fparam = test_data["fparam"] if dp.get_dim_fparam() > 0 else None
         aparam = test_data["aparam"] if dp.get_dim_aparam() > 0 else None
 
@@ -283,7 +297,6 @@ class MLUVTester(ModelTester):
         atom_prediction = ret[1].reshape(nframes, natoms, -1)
         terms = test_data[var_name].reshape(nframes, self.nmax, TERM_WIDTH)
 
-        model = self._model_pieces()
         terms_t = torch.as_tensor(
             np.asarray(terms, dtype=np.float64), device=_device_of(model)
         )
@@ -302,10 +315,19 @@ class MLUVTester(ModelTester):
             v_pred = torch.zeros(nframes, natoms, 1, device=device)
             channel_of_type = cid_i
         else:
-            dist, cid_i, cid_j, j_loc = self._pair_geometry(model, coord, atype, box)
+            dist, cid_i, cid_j, j_loc = self._pair_geometry(
+                model, coord, atype_frames, box
+            )
             v_pred = torch.as_tensor(
                 np.asarray(atom_prediction[:, :, 1:], dtype=np.float64)
             )
+            if tuple(v_pred.shape) != tuple(dist.shape):
+                raise RuntimeError(
+                    "The V prediction carries "
+                    f"{v_pred.shape[-1]} neighbor slots per atom and the label "
+                    f"geometry {dist.shape[-1]}: they do not describe the same "
+                    "slots, so their difference would be meaningless."
+                )
             channel_of_type = model.atomic_model.fitting_net.channel_of_type
         u_pred = torch.as_tensor(np.asarray(atom_prediction[:, :, 0], dtype=np.float64))
         u_label, u_mask, v_label, v_mask = assign_term_labels(

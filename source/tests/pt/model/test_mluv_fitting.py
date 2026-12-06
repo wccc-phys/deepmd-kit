@@ -650,6 +650,55 @@ def test_mluv_trainer_term_table(tmp_path, monkeypatch):
     assert "mae_v" in errors and errors["mae_v"][1] > 0
 
 
+def test_mluv_tester_compares_labelled_slots(tmp_path, monkeypatch):
+    """The tester compares every labelled V with the prediction of the same slot.
+
+    The labels are laid out on the neighbor list of the model (grouped by
+    the neighbor type for se_e2_a).  Laid out on an ungrouped list instead,
+    every labelled slot met a padding slot and the predictions read as zero.
+    """
+    sys_dir = tmp_path / "data"
+    _write_system(sys_dir, TYPE_MAP, term_table=True, seed=0)
+    # the V of every Ni-O pair: pairs of the random frames are labelled
+    set_dir = sys_dir / "set.000"
+    rows = np.load(set_dir / "uparam.npy")
+    rows[:, 2] = [rows[0, 2, 0], rows[0, 2, 1], 0, 0, 0.0, 0.25]
+    np.save(set_dir / "uparam.npy", rows)
+    config = deepcopy(MLUV_CONFIG)
+    config["training"]["training_data"]["systems"] = [str(sys_dir)]
+    monkeypatch.chdir(tmp_path)
+    _run_trainer(config, tmp_path, "mluv")
+
+    from deepmd.infer.deep_eval import (
+        DeepEval,
+    )
+    from deepmd.infer.model_test.mluv import (
+        MLUVTester,
+    )
+    from deepmd.utils.data import (
+        DeepmdData,
+    )
+
+    dp = DeepEval(str(tmp_path / "model.ckpt.pt"))
+    tester = MLUVTester(dp)
+    data = DeepmdData(str(sys_dir), set_prefix="set", type_map=dp.get_type_map())
+    # the fourth argument is the base path of the detail files
+    errors = tester.run(data, str(sys_dir), float("inf"), str(tmp_path / "frames"))
+    files = sorted(tmp_path.glob("frames.v.out.*"))
+    assert files, "no V detail file was written"
+    lab = np.concatenate([np.loadtxt(f, ndmin=2)[:, 0] for f in files])
+    pred = np.concatenate([np.loadtxt(f, ndmin=2)[:, 1] for f in files])
+    labelled = lab != 0.0
+    assert labelled.sum() > 0
+    assert np.all(pred[labelled] != 0.0), (
+        "the V predictions on the labelled slots are all zero: the labels "
+        "and the predictions do not describe the same slots"
+    )
+    # the reported error is the error of these pairs
+    assert errors["rmse_v"][1] == lab.size
+    assert np.isclose(errors["rmse_v"][0], np.sqrt(np.mean((pred - lab) ** 2)))
+
+
 def test_mluv_trainer_type_map_conversion(tmp_path, monkeypatch):
     """A system whose type_map.raw differs from the model's trains the same.
 
