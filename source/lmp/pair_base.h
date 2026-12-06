@@ -44,6 +44,11 @@ class PairDeepBaseModel : public Pair {
   int get_dim_fparam() const { return dim_fparam; }
   int get_dim_uparam() const { return dim_uparam; }
   int get_mlu_dim_uparam() const { return mlu_dim_uparam; }
+  // A per-atom property model is attached: compute deepmd/u offers its
+  // prediction as per-atom columns.
+  bool mlu_predicts_peratom() const {
+    return do_mlu_model && mlu_dim_uparam > 0 && !mlu_frame_mode;
+  }
 
   std::string get_file_content(const std::string& model);
   std::vector<std::string> get_file_content(
@@ -113,6 +118,11 @@ class PairDeepBaseModel : public Pair {
   // reads the U only, the V entries stay here for compute deepmd/u.
   int mlu_dim_uparam;
   std::vector<double> mlu_uparam;
+  // The attached property model predicts one row per frame.
+  bool mlu_frame_mode = false;
+  // A `uparam` given together with mlu_model keeps feeding the energy
+  // model; the property model only reports then.
+  bool mlu_report_only = false;
 
   void parse_spin_vector_option(std::vector<double>& values,
                                 const std::string& option,

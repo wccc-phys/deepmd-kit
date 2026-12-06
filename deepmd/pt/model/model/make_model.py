@@ -919,10 +919,12 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type:
                     observed_type_list.append(type_map[i])
             return observed_type_list
 
+        @torch.jit.export
         def get_sel(self) -> list[int]:
             """Returns the number of selected atoms for each type."""
             return self.atomic_model.get_sel()
 
+        @torch.jit.export
         def mixed_types(self) -> bool:
             """If true, the model
             1. assumes total number of atoms aligned across frames;

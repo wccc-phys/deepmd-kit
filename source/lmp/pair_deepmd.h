@@ -77,7 +77,8 @@ class PairDeepMD : public PairDeepBaseModel {
    * @param ago Number of steps since the neighbor list was built.
    */
   void compute_mlu_model(const deepmd_compat::InputNlist& mlu_lmp_list,
-                         const int ago);
+                         const int ago, const std::vector<double>& x_flat,
+                         const std::vector<int>& atype_lmp);
 #endif
 
   // The model carries a long-range module, which reads the cell of a

@@ -65,6 +65,7 @@ class DeepMLUPT : public DeepMLUBackend {
   bool has_default_uparam() const override;
   const std::string& get_var_name() const override;
   int get_task_dim() const override;
+  bool is_intensive() const override;
 
  private:
   /// Thunk that catches PyTorch exceptions and rethrows as deepmd_exception.
@@ -85,6 +86,10 @@ class DeepMLUPT : public DeepMLUBackend {
   int ntypes;
   int dfparam;
   int duparam_;
+  // A model that does not mix types takes its neighbor slots grouped by
+  // the neighbor type, `sel_[t]` of each (the layout DeePMD builds).
+  bool mixed_types_ = true;
+  std::vector<int> sel_;
   std::string var_name;
   int task_dim_;
   bool intensive_{true};

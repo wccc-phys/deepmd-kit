@@ -82,3 +82,5 @@ const std::string& DeepMLU::get_var_name() const {
 }
 
 int DeepMLU::get_task_dim() const { return mlu_backend->get_task_dim(); }
+
+bool DeepMLU::is_intensive() const { return mlu_backend->is_intensive(); }

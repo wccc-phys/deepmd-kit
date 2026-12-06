@@ -3,6 +3,7 @@
 
 #include <memory>
 
+#include <string>
 #include "common.h"
 #include "neighbor_list.h"
 
@@ -95,6 +96,12 @@ class DeepBaseModelBackend {
    * @param[in] uparam The DFT+U parameter.
    **/
   virtual void set_uparam(const std::vector<double>& uparam) {};
+
+  /**
+   * @brief Get the mode of the DFT+U parameter.
+   * @return "frame": one row per frame; "atomic": one row per local atom.
+   **/
+  virtual std::string get_uparam_mode() const { return "frame"; }
 };
 
 /**
@@ -181,6 +188,11 @@ class DeepBaseModel {
    * @param[in] uparam The DFT+U parameter.
    **/
   void set_uparam(const std::vector<double>& uparam);
+  /**
+   * @brief Get the mode of the DFT+U parameter.
+   * @return "frame": one row per frame; "atomic": one row per local atom.
+   **/
+  std::string get_uparam_mode() const;
 
  protected:
   bool inited;
@@ -345,6 +357,14 @@ class DeepBaseModelDevi {
     for (auto& dpbase : dpbases) {
       dpbase->set_uparam(uparam);
     }
+  };
+  /**
+   * @brief Get the mode of the DFT+U parameter.
+   * @return "frame": one row per frame; "atomic": one row per local atom.
+   **/
+  std::string get_uparam_mode() const {
+    assert(inited);
+    return dpbases[0]->get_uparam_mode();
   };
 
  protected:

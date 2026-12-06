@@ -669,8 +669,13 @@ void PairDeepMDKokkos<DeviceType>::compute(int eflag, int vflag) {
 #if DEEPMD_HAS_MLU_MODEL
     // The mlu_model is evaluated on the host, from host copies of the device
     // atom data and of the device full neighbor list; the uparam it predicts
-    // is handed to the energy model below.
-    atomKK->sync(Host, X_MASK | TYPE_MASK);
+    // is handed to the energy model below.  The copies are taken from the
+    // device views, which the neighbor list was built from: the host copy
+    // of the atom data may lag behind them.
+    auto mlu_h_x = Kokkos::create_mirror_view_and_copy(
+        Kokkos::HostSpace(), atomKK->k_x.template view<DeviceType>());
+    auto mlu_h_type = Kokkos::create_mirror_view_and_copy(
+        Kokkos::HostSpace(), atomKK->k_type.template view<DeviceType>());
     auto* mlu_k_list = static_cast<NeighListKokkos<DeviceType>*>(list);
     auto mlu_h_ilist = Kokkos::create_mirror_view_and_copy(
         Kokkos::HostSpace(), mlu_k_list->d_ilist);
@@ -678,25 +683,49 @@ void PairDeepMDKokkos<DeviceType>::compute(int eflag, int vflag) {
         Kokkos::HostSpace(), mlu_k_list->d_numneigh);
     auto mlu_h_neighbors = Kokkos::create_mirror_view_and_copy(
         Kokkos::HostSpace(), mlu_k_list->d_neighbors);
-    std::vector<int*> mlu_firstneigh(mlu_h_ilist.extent(0));
-    for (size_t ii = 0; ii < mlu_h_ilist.extent(0); ++ii) {
-      mlu_firstneigh[ii] = const_cast<int*>(&mlu_h_neighbors(ii, 0));
+    // The rows of the device view are not consecutive integers (the view is
+    // column-major on a GPU; LAMMPS hands out a row stride for that reason),
+    // while the backend reads each row as consecutive integers: copy the
+    // rows into a row-major buffer.
+    const int mlu_inum = static_cast<int>(mlu_h_ilist.extent(0));
+    const int mlu_stride = static_cast<int>(mlu_h_neighbors.extent(1));
+    std::vector<int> mlu_neigh_rows(static_cast<std::size_t>(mlu_inum) *
+                                    mlu_stride);
+    std::vector<int*> mlu_firstneigh(mlu_inum);
+    for (int ii = 0; ii < mlu_inum; ++ii) {
+      const int mi = mlu_h_ilist(ii);
+      const int mjum = mlu_h_numneigh(mi);
+      mlu_firstneigh[ii] =
+          &mlu_neigh_rows[static_cast<std::size_t>(ii) * mlu_stride];
+      for (int jj = 0; jj < mjum; ++jj) {
+        mlu_firstneigh[ii][jj] = mlu_h_neighbors(mi, jj);
+      }
     }
     deepmd_compat::InputNlist mlu_lmp_list(
         static_cast<int>(mlu_h_ilist.extent(0)),
         const_cast<int*>(mlu_h_ilist.data()),
         const_cast<int*>(mlu_h_numneigh.data()), mlu_firstneigh.data());
     // Owner mapping (extended atom -> local index) for a model that gathers
-    // the descriptor of a neighbor through the atom map (MLUV).
+    // the descriptor of a neighbor through the atom map (MLUV).  It has to
+    // live until the model has been evaluated: the list keeps a pointer.
+    const int mlu_nall = nlocal + atom->nghost;
+    std::vector<int> mlu_mapping;
     if (comm->nprocs == 1 && atom->map_style != Atom::MAP_NONE) {
-      const int mlu_nall = nlocal + atom->nghost;
-      std::vector<int> mlu_mapping(mlu_nall, -1);
+      mlu_mapping.assign(mlu_nall, -1);
       for (int ii = 0; ii < mlu_nall; ++ii) {
         mlu_mapping[ii] = atom->map(atom->tag[ii]);
       }
       mlu_lmp_list.set_mapping(mlu_mapping.data());
     }
-    compute_mlu_model(mlu_lmp_list, neighbor->ago);
+    std::vector<double> mlu_x(mlu_nall * 3);
+    std::vector<int> mlu_type(mlu_nall);
+    for (int ii = 0; ii < mlu_nall; ++ii) {
+      mlu_x[3 * ii + 0] = mlu_h_x(ii, 0);
+      mlu_x[3 * ii + 1] = mlu_h_x(ii, 1);
+      mlu_x[3 * ii + 2] = mlu_h_x(ii, 2);
+      mlu_type[ii] = mlu_h_type(ii);
+    }
+    compute_mlu_model(mlu_lmp_list, neighbor->ago, mlu_x, mlu_type);
 #else
     error->all(FLERR, "mlu_model requires the C++ API (DP_USE_CXX_API)");
 #endif

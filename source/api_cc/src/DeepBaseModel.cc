@@ -48,6 +48,10 @@ void DeepBaseModel::set_uparam(const std::vector<double>& uparam) {
   dpbase->set_uparam(uparam);
 }
 
+std::string DeepBaseModel::get_uparam_mode() const {
+  return dpbase->get_uparam_mode();
+}
+
 DeepBaseModelDevi::DeepBaseModelDevi() : inited(false), numb_models(0) {}
 
 // DeepBaseModelDevi::DeepBaseModelDevi(

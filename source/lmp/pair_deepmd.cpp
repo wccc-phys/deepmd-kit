@@ -450,14 +450,25 @@ void PairDeepMD::compute(int eflag, int vflag) {
     // Owner mapping (extended atom -> local index) for models that gather a
     // neighbor's descriptor through the LAMMPS atom map (MLUV); unused by a
     // one-column MLU model.
+    // The mapping has to live until the model has been evaluated: the
+    // list keeps a pointer to it.
+    std::vector<int> mlu_mapping;
     if (comm->nprocs == 1 && atom->map_style != Atom::MAP_NONE) {
-      std::vector<int> mlu_mapping(nall, -1);
+      mlu_mapping.assign(nall, -1);
       for (int ii = 0; ii < nall; ++ii) {
         mlu_mapping[ii] = atom->map(atom->tag[ii]);
       }
       mlu_lmp_list.set_mapping(mlu_mapping.data());
     }
-    compute_mlu_model(mlu_lmp_list, ago);
+    std::vector<double> mlu_x(nall * 3);
+    std::vector<int> mlu_type(nall);
+    for (int ii = 0; ii < nall; ++ii) {
+      mlu_x[3 * ii + 0] = x[ii][0];
+      mlu_x[3 * ii + 1] = x[ii][1];
+      mlu_x[3 * ii + 2] = x[ii][2];
+      mlu_type[ii] = type[ii];
+    }
+    compute_mlu_model(mlu_lmp_list, ago, mlu_x, mlu_type);
 #else
     error->all(FLERR, "mlu_model requires the C++ API (DP_USE_CXX_API)");
 #endif
@@ -830,9 +841,9 @@ void PairDeepMD::settings(int narg, char** arg) {
                "uparam_from_compute and uparam_from_fix should NOT be set "
                "simultaneously");
   }
-  if (do_mlu_model && uparam.size() > 0) {
-    error->all(FLERR, "uparam and mlu_model should NOT be set simultaneously");
-  }
+  // `uparam` together with `mlu_model`: the energy model keeps the given
+  // value and the property model only reports (compute deepmd/u).
+  mlu_report_only = do_mlu_model && uparam.size() > 0;
   if (do_mlu_model && do_compute_uparam) {
     error->all(FLERR,
                "uparam_from_compute and mlu_model should NOT be set "
@@ -852,6 +863,7 @@ void PairDeepMD::settings(int narg, char** arg) {
 // reads it when it is initialized, before the first step.
 #ifdef DEEPMD_HAS_MLU_MODEL
       mlu_dim_uparam = mlu_model.dim_uparam();
+      mlu_frame_mode = mlu_model.is_intensive();
 #endif
     } catch (deepmd_compat::deepmd_exception& e) {
       error->one(FLERR, e.what());
@@ -868,7 +880,16 @@ void PairDeepMD::settings(int narg, char** arg) {
     // both must agree on the node-level width. An energy model with a single
     // uparam takes the U column of an MLUV prediction; its V entries stay
     // with compute deepmd/u. A plain DP model carries no uparam slot
-    // (dim_uparam == 0) and takes none.
+    // (dim_uparam == 0) and takes none.  A frame-mode energy model takes
+    // one value per frame: the value of a frame model, or the `uparam` of
+    // the pair_style line.
+    if (!mlu_report_only && dim_uparam > 0 && !mlu_frame_mode &&
+        deep_pot.get_uparam_mode() != "atomic") {
+      error->all(FLERR,
+                 "the energy model takes one uparam per frame: attach a "
+                 "frame-mode MLU model, or give uparam and let the MLU "
+                 "model only report");
+    }
     if (dim_uparam > 1 && mlu_model.dim_uparam() != dim_uparam) {
       error->all(FLERR,
                  "MLU model dim_uparam (" +
@@ -1146,13 +1167,14 @@ void PairDeepMD::unpack_reverse_comm(int n, int* list, double* buf) {
  * @param ago Number of steps since the neighbor list was built.
  */
 void PairDeepMD::compute_mlu_model(
-    const deepmd_compat::InputNlist& mlu_lmp_list, const int ago) {
+    const deepmd_compat::InputNlist& mlu_lmp_list, const int ago,
+    const std::vector<double>& x_flat, const std::vector<int>& atype_lmp) {
   const int nlocal = atom->nlocal;
-  // Build coord, atype, box from LAMMPS atom data (mirrors the beginning of
-  // PairDeepMD::compute).
-  double** x = atom->x;
-  int* type = atom->type;
-  int nall = nlocal + atom->nghost;
+  // Positions (flat, 3 per atom) and LAMMPS types of every local and ghost
+  // atom, in the order of the neighbor list: the caller takes them from
+  // where its neighbor list was built (the device views for the Kokkos pair
+  // style).
+  const int nall = nlocal + atom->nghost;
   std::vector<double> mlu_coord(nall * 3);
   std::vector<int> mlu_atype(nall);
   // The types of the mlu_model by element name: its type map may be wider
@@ -1200,10 +1222,10 @@ void PairDeepMD::compute_mlu_model(
   }
   for (int ii = 0; ii < nall; ++ii) {
     int iidx = ii * 3;
-    mlu_coord[iidx + 0] = x[ii][0] * dist_unit_cvt_factor;
-    mlu_coord[iidx + 1] = x[ii][1] * dist_unit_cvt_factor;
-    mlu_coord[iidx + 2] = x[ii][2] * dist_unit_cvt_factor;
-  mlu_atype[ii] = mlu_type_idx_map[type[ii] - 1];
+    mlu_coord[iidx + 0] = x_flat[iidx + 0] * dist_unit_cvt_factor;
+    mlu_coord[iidx + 1] = x_flat[iidx + 1] * dist_unit_cvt_factor;
+    mlu_coord[iidx + 2] = x_flat[iidx + 2] * dist_unit_cvt_factor;
+    mlu_atype[ii] = mlu_type_idx_map[atype_lmp[ii] - 1];
   }
   std::vector<double> mlu_box(9);
   mlu_box[0] = domain->h[0] * dist_unit_cvt_factor;
@@ -1233,37 +1255,29 @@ void PairDeepMD::compute_mlu_model(
        u_predict.size() != udim * static_cast<size_t>(nlocal))) {
     error->all(FLERR, "MLU model returned unexpected number of U values");
   }
-  uparam = u_predict;
+  // The prediction is reported as it is (U, followed by the V slots of an
+  // MLUV model): compute deepmd/u reads it through extract("mlu_uparam").
+  mlu_uparam = u_predict;
   mlu_dim_uparam = static_cast<int>(udim);
-  mlu_uparam.clear();
-  if (u_predict.size() == 1) {
-    mlu_predicted_u = u_predict[0];
-  } else {
-    // The energy model reads every column when its uparam has the width of
-    // the prediction (local atoms first, no ghost padding).  With a single
-    // uparam (an atomic-mode model taking the U only) it reads the U
-    // column, and the V entries stay in mlu_uparam for compute deepmd/u.
-    if (udim != static_cast<size_t>(dim_uparam)) {
-      if (dim_uparam != 1) {
-        error->all(FLERR,
-                   "the mlu model returns " + std::to_string(udim) +
-                       " parameters per atom, the energy model takes " +
-                       std::to_string(dim_uparam));
-      }
-      mlu_uparam = u_predict;
-      uparam.clear();
-      uparam.reserve(u_predict.size() / udim);
-      for (std::size_t ii = 0; ii < u_predict.size(); ii += udim) {
-        uparam.push_back(u_predict[ii]);
-      }
-    }
-    // report the average U (the first column of each row)
-    double usum = 0.0;
-    for (std::size_t ii = 0; ii < u_predict.size(); ii += udim) {
-      usum += u_predict[ii];
-    }
-    mlu_predicted_u = usum / static_cast<double>(u_predict.size() / udim);
+  // The U column: one value per local atom, or the single value of the frame
+  std::vector<double> u_column;
+  u_column.reserve(u_predict.size() / udim);
+  double usum = 0.0;
+  for (std::size_t ii = 0; ii < u_predict.size(); ii += udim) {
+    u_column.push_back(u_predict[ii]);
+    usum += u_predict[ii];
   }
+  mlu_predicted_u = usum / static_cast<double>(u_column.size());
+  // What the energy model reads.  Without an uparam slot it takes nothing; a
+  // `uparam` given on the pair_style line keeps feeding it (the property
+  // model only reports then).
+  if (mlu_report_only || dim_uparam <= 0) {
+    return;
+  }
+  // A frame value serves a frame-mode energy model; an atomic-mode model
+  // repeats it for every atom.  A per-atom prediction serves an
+  // atomic-mode model (checked when the pair style is set).
+  uparam = u_column;
 }
 #endif
 

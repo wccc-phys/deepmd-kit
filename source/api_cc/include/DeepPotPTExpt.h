@@ -19,6 +19,7 @@
 #include <mutex>
 #include <optional>
 
+#include <string>
 #include "DeepPot.h"
 #include "graph_assembly.h"
 
@@ -176,6 +177,10 @@ class DeepPotPTExpt : public DeepPotBackend {
   bool has_default_uparam() const {
     assert(inited);
     return has_default_uparam_;
+  };
+  std::string get_uparam_mode() const override {
+    assert(inited);
+    return uparam_atomic_ ? "atomic" : "frame";
   };
   void set_uparam(const std::vector<double>& uparam) override {
     uparam_ = uparam;

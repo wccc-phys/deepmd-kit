@@ -71,6 +71,12 @@ class DeepMLUBackend : public DeepBaseModelBackend {
    * @return The task dimension.
    **/
   virtual int get_task_dim() const = 0;
+
+  /**
+   * @brief Tell whether the model predicts one row per frame.
+   * @return True for a frame model; false for a per-atom model.
+   **/
+  virtual bool is_intensive() const { return true; }
 };
 
 /**
@@ -110,6 +116,11 @@ class DeepMLU : public DeepBaseModel {
    * @brief Get the task dimension.
    **/
   int get_task_dim() const;
+
+  /**
+   * @brief Tell whether the model predicts one row per frame.
+   **/
+  bool is_intensive() const;
 
  private:
   std::shared_ptr<DeepMLUBackend> mlu_backend;

@@ -2,7 +2,9 @@
 #ifdef BUILD_PYTORCH
 #include "DeepMLUPT.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <utility>
 
 #include "common.h"
 #include "commonPT.h"
@@ -44,6 +46,88 @@ DeepMLUPT::DeepMLUPT(const std::string& model,
 }
 
 DeepMLUPT::~DeepMLUPT() {}
+
+namespace {
+
+/**
+ * @brief Group the neighbor slots of every atom by the neighbor type.
+ * @param jlist Neighbor rows (real neighbors only) of the local atoms; the
+ *              row of atom i sits at index i.
+ * @param atype Type of every real extended atom.
+ * @param sel Number of slots of each neighbor type.
+ * @param coord Coordinates of the extended atoms (3 per atom).
+ * @return Rows of sum(sel) slots: the first sel[0] of type 0, then
+ *         sel[1] of type 1, ...; unused slots are -1.  A type with more
+ *         neighbors than slots keeps its nearest ones, as the formatting of
+ *         the model itself does.
+ */
+template <typename VALUETYPE>
+std::vector<std::vector<int>> group_nlist_by_type(
+    const std::vector<std::vector<int>>& jlist,
+    const std::vector<int>& atype,
+    const std::vector<int>& sel,
+    const std::vector<VALUETYPE>& coord) {
+  const int ntypes = static_cast<int>(sel.size());
+  std::vector<int> offset(ntypes + 1, 0);
+  for (int tt = 0; tt < ntypes; ++tt) {
+    offset[tt + 1] = offset[tt] + sel[tt];
+  }
+  std::vector<std::vector<int>> out;
+  out.reserve(jlist.size());
+  std::vector<int> count(ntypes);
+  std::vector<int> fill(ntypes);
+  std::vector<std::pair<VALUETYPE, int>> cand;
+  for (size_t i = 0; i < jlist.size(); ++i) {
+    const auto& row = jlist[i];
+    std::vector<int> formatted(offset[ntypes], -1);
+    std::fill(count.begin(), count.end(), 0);
+    for (const int j : row) {
+      if (j >= 0 && j < static_cast<int>(atype.size()) && atype[j] >= 0 &&
+          atype[j] < ntypes) {
+        ++count[atype[j]];
+      }
+    }
+    std::fill(fill.begin(), fill.end(), 0);
+    for (const int j : row) {
+      if (j < 0 || j >= static_cast<int>(atype.size())) {
+        continue;
+      }
+      const int tt = atype[j];
+      if (tt < 0 || tt >= ntypes || count[tt] > sel[tt]) {
+        // an unknown type, or a type that keeps its nearest only
+        continue;
+      }
+      formatted[offset[tt] + fill[tt]] = j;
+      ++fill[tt];
+    }
+    for (int tt = 0; tt < ntypes; ++tt) {
+      if (count[tt] <= sel[tt]) {
+        continue;
+      }
+      // more neighbors of this type than slots: keep the nearest
+      const VALUETYPE* xi = coord.data() + 3 * i;
+      cand.clear();
+      for (const int j : row) {
+        if (atype[j] != tt) {
+          continue;
+        }
+        const VALUETYPE* xj = coord.data() + 3 * j;
+        const VALUETYPE dx = xj[0] - xi[0];
+        const VALUETYPE dy = xj[1] - xi[1];
+        const VALUETYPE dz = xj[2] - xi[2];
+        cand.emplace_back(dx * dx + dy * dy + dz * dz, j);
+      }
+      std::nth_element(cand.begin(), cand.begin() + sel[tt], cand.end());
+      for (int kk = 0; kk < sel[tt]; ++kk) {
+        formatted[offset[tt] + kk] = cand[kk].second;
+      }
+    }
+    out.push_back(std::move(formatted));
+  }
+  return out;
+}
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // init
@@ -94,6 +178,23 @@ void DeepMLUPT::init(const std::string& model,
   // Query model properties
   rcut = module.run_method("get_rcut").toDouble();
   ntypes = module.run_method("get_ntypes").toInt();
+  // slot layout of the model: grouped by the neighbor type unless the
+  // model mixes types
+  mixed_types_ = true;
+  sel_.clear();
+  if (module.find_method("mixed_types")) {
+    mixed_types_ = module.run_method("mixed_types").toBool();
+  }
+  if (!mixed_types_ && module.find_method("get_sel")) {
+    for (const auto nn : module.run_method("get_sel").toIntList()) {
+      sel_.push_back(static_cast<int>(nn));
+    }
+  }
+  if (!mixed_types_ && static_cast<int>(sel_.size()) != ntypes) {
+    // an unexpected layout: hand the list over as it comes
+    mixed_types_ = true;
+    sel_.clear();
+  }
   dfparam = module.run_method("get_dim_fparam").toInt();
   // Width of the uparam prediction per node: 1 for a legacy MLU model,
   // 1 + nv for an MLUV model.  The model reports it when its exported
@@ -158,6 +259,7 @@ int DeepMLUPT::dim_uparam() const { return duparam_; }
 bool DeepMLUPT::has_default_uparam() const { return false; }
 const std::string& DeepMLUPT::get_var_name() const { return var_name; }
 int DeepMLUPT::get_task_dim() const { return task_dim_; }
+bool DeepMLUPT::is_intensive() const { return intensive_; }
 
 // ---------------------------------------------------------------------------
 // compute — template implements both double and float
@@ -224,6 +326,12 @@ void DeepMLUPT::compute(std::vector<VALUETYPE>& u_per_frame,
   // Build neighbor list from LAMMPS nlist, mirroring DeepPotPT.
   nlist_data.copy_from_nlist(lmp_list, nall - nghost);
   nlist_data.shuffle_exclude_empty(fwd_map);
+  if (!mixed_types_) {
+    // the model does not mix types: the slots of every atom are grouped by
+    // the neighbor type, sel_[t] each
+    nlist_data.jlist =
+        group_nlist_by_type(nlist_data.jlist, datype, sel_, dcoord);
+  }
   nlist_data.padding();
   firstneigh_tensor =
       createNlistTensor(nlist_data.jlist).to(torch::kInt64).to(device);

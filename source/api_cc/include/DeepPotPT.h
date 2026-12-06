@@ -4,6 +4,7 @@
 #include <torch/script.h>
 #include <torch/torch.h>
 
+#include <string>
 #include "DeepPot.h"
 
 namespace deepmd {
@@ -313,7 +314,7 @@ class DeepPotPT : public DeepPotBackend {
     assert(inited);
     return duparam;
   };
-  std::string get_uparam_mode() const {
+  std::string get_uparam_mode() const override {
     assert(inited);
     return uparam_mode_;
   };

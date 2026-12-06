@@ -27,7 +27,8 @@ ComputeDeepmdU::ComputeDeepmdU(LAMMPS* lmp, int narg, char** arg)
   // prediction is known as soon as the pair style is set.
   auto* pair_at_construction = dynamic_cast<PairDeepMD*>(lmp->force->pair);
   if (pair_at_construction != nullptr &&
-      pair_at_construction->get_mlu_dim_uparam() > 1) {
+      (pair_at_construction->get_mlu_dim_uparam() > 1 ||
+       pair_at_construction->mlu_predicts_peratom())) {
     peratom_flag = 1;
     size_peratom_cols = pair_at_construction->get_mlu_dim_uparam();
   }
@@ -83,7 +84,7 @@ double ComputeDeepmdU::compute_scalar() {
 
 void ComputeDeepmdU::compute_peratom() {
   invoked_peratom = update->ntimestep;
-  if (dim_uparam <= 1) {
+  if (!peratom_flag) {
     return;
   }
 
@@ -102,8 +103,7 @@ void ComputeDeepmdU::compute_peratom() {
   double* u_ptr = (double*)pair->extract("uparam", dim);
   bool have_uparam = u_ptr && dim == dim_uparam;
   if (!have_uparam) {
-    // an MLUV model whose energy model reads the U only keeps its prediction
-    // in "mlu_uparam"
+    // the attached property model keeps its own prediction in "mlu_uparam"
     u_ptr = (double*)pair->extract("mlu_uparam", dim);
     have_uparam = u_ptr && dim == dim_uparam;
   }

@@ -602,9 +602,10 @@ void* PairDeepBaseModel::extract(const char* str, int& dim) {
     return (void*)&mlu_predicted_u;
   }
   if (strcmp(str, "mlu_uparam") == 0) {
-    // The full mlu_model prediction: (nlocal, mlu_dim_uparam) rows of an
-    // MLUV model whose energy model reads the U column only.
-    if (do_mlu_model && mlu_dim_uparam > 1 &&
+    // The full prediction of a per-atom mlu_model: (nlocal,
+    // mlu_dim_uparam) rows (an MLUV model: one U followed by its V
+    // entries per atom).
+    if (do_mlu_model && mlu_dim_uparam > 0 &&
         mlu_uparam.size() ==
             static_cast<size_t>(mlu_dim_uparam) * atom->nlocal) {
       dim = mlu_dim_uparam;
