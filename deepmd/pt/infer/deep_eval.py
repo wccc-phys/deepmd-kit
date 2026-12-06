@@ -181,6 +181,19 @@ def _is_sezm_model_params(model_params: dict[str, Any]) -> bool:
     return False
 
 
+def _is_dpa4c_model_params(model_params: dict[str, Any]) -> bool:
+    """Return whether the params describe a DPA4C model.
+
+    The modules of its descriptor take a variable number of arguments and
+    do not script; such a model is evaluated eagerly, and a property model
+    (MLU, MLUV) is traced for the C++ interface instead of scripted.
+    """
+    descriptor = model_params.get("descriptor")
+    if isinstance(descriptor, dict):
+        return str(descriptor.get("type", "")).lower() == "dpa4c"
+    return False
+
+
 class DeepEval(DeepEvalBackend):
     """PyTorch backend implementation of DeepEval.
 
@@ -278,7 +291,11 @@ class DeepEval(DeepEvalBackend):
             # parts derived from the training data (the MLUV channel table)
             # are rebuilt from the state dict before the model is scripted
             _rebuild_from_state_dict(model, state_dict)
-            disable_jit = no_jit or _is_sezm_model_params(self.input_param)
+            disable_jit = (
+                no_jit
+                or _is_sezm_model_params(self.input_param)
+                or _is_dpa4c_model_params(self.input_param)
+            )
             if not self.input_param.get("hessian_mode") and not disable_jit:
                 model = torch.jit.script(model)
             self.dp = ModelWrapper(model)

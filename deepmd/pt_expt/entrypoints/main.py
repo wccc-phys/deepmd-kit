@@ -128,14 +128,32 @@ def load_checkpoint_model(
     )
 
     model_params = state_dict["_extra_state"]["model_params"]
+    from deepmd.pt.infer.deep_eval import (
+        _rebuild_from_state_dict,
+    )
+
+    def rebuild(model: Any) -> None:
+        """Restore the parts the training data shaped (the V head of an
+        mluv fitting) and size the arrays of the output statistics after
+        the rebuilt output definition, before the weights are read.
+        """
+        _rebuild_from_state_dict(model, state_dict)
+        init_out_stat = getattr(
+            getattr(model, "atomic_model", None), "init_out_stat", None
+        )
+        if init_out_stat is not None:
+            init_out_stat()
+
     if branch is None:
         model = get_model(deepcopy(model_params))
+        rebuild(model)
         ModelWrapper(model).load_state_dict(state_dict)
         return model, model_params
     # A branch holds every weight it uses under its own prefix, the weights
     # it shares with other branches included.
     model_params = model_params["model_dict"][branch]
     model = get_model(deepcopy(model_params))
+    rebuild(model)
     prefix = f"model.{branch}."
     ModelWrapper({branch: model}).load_state_dict(
         {
@@ -540,6 +558,9 @@ def freeze(
 ) -> None:
     """Freeze a pt_expt checkpoint into a .pte/.pt2 exported model.
 
+    A ``.pth`` output exports a property model (MLU, MLUV) as TorchScript
+    instead, the form the LAMMPS pair styles take for ``mlu_model``.
+
     Parameters
     ----------
     model : str
@@ -619,6 +640,17 @@ def freeze(
         state_dict, head if multi_task else None
     )
     m.eval()
+
+    if output.endswith(".pth"):
+        # A property model (MLU, MLUV) as TorchScript: the form the LAMMPS
+        # pair styles take for `mlu_model`.  The graph lower below is made
+        # for the energy models.
+        from deepmd.pt_expt.utils.torchscript import (
+            freeze_torchscript_property,
+        )
+
+        freeze_torchscript_property(m, single_model_params, output)
+        return
 
     # A graph-capable model ALWAYS freezes through the NeighborGraph lower.
     # The dense lower is deprecated here and every DPA model is expected to be

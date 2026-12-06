@@ -618,6 +618,19 @@ def freeze(
         # the scripted module; the eager class keeps them absent so the
         # training pipeline keeps routing `uparam` to the labels
         model.__class__ = PropertyModelMLUV
+    from deepmd.pt.infer.deep_eval import _is_dpa4c_model_params
+
+    if _is_dpa4c_model_params(tester.model_params):
+        # The modules of a DPA4C descriptor do not script: a property model
+        # (MLU, MLUV) is traced instead, the module the C++ interface and
+        # the LAMMPS pair styles take.
+        from deepmd.pt_expt.utils.torchscript import (
+            freeze_torchscript_property,
+        )
+
+        freeze_torchscript_property(model, tester.model_params, output)
+        log.info(f"Saved frozen model to {output}")
+        return
     model = torch.jit.script(model)
 
     dm_output = "data_modifier.pth"

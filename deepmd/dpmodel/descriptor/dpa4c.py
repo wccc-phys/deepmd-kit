@@ -1354,7 +1354,13 @@ class DescrptDPA4C(NativeOP, BaseDescriptor):
         reduced = segment_sum(xp.concat(parts, axis=1), dst, n_total)
 
         scalar_end = 2 + self.channels
-        floor = xp.asarray(self._degree_floor(), dtype=amplitude.dtype)
+        # on the device of the moments: a factory that follows the ambient
+        # default device may ask for a GPU that is hidden
+        floor = xp.asarray(
+            self._degree_floor(),
+            dtype=amplitude.dtype,
+            device=array_api_compat.device(amplitude),
+        )
         divisors = xp.sqrt(reduced[:, :2] + floor)
         normalized = [
             reduced[:, 2:scalar_end] / divisors[:, :1],

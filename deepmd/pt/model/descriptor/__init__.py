@@ -10,6 +10,9 @@ from .dpa1 import (
     DescrptBlockSeAtten,
     DescrptDPA1,
 )
+from .dpa4c import (
+    DescrptDPA4C,
+)
 from .dpa2 import (
     DescrptDPA2,
 )
@@ -56,6 +59,7 @@ __all__ = [
     "DescrptDPA1",
     "DescrptDPA2",
     "DescrptDPA3",
+    "DescrptDPA4C",
     "DescrptHybrid",
     "DescrptSeA",
     "DescrptSeAttenV2",

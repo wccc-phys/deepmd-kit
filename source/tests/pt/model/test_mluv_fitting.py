@@ -877,6 +877,74 @@ def test_legacy_mlu_trainer(tmp_path, monkeypatch):
     assert losses[-1] < losses[0]
 
 
+def test_torchscript_property_export(tmp_path, monkeypatch):
+    """A property model traced for the LAMMPS pair styles keeps the answers of
+    the model on the DeePMD-formatted neighbor list, and names its layout.
+    """
+    import json
+    import torch
+
+    from deepmd.pt.utils.nlist import (
+        extend_input_and_build_neighbor_list,
+    )
+
+    from deepmd.pt_expt.utils.torchscript import (
+        freeze_torchscript_property,
+    )
+
+    sys_dir = tmp_path / "data"
+    _write_system(sys_dir, TYPE_MAP, term_table=True, seed=0)
+    config = deepcopy(MLUV_CONFIG)
+    config["training"]["training_data"]["systems"] = [str(sys_dir)]
+    monkeypatch.chdir(tmp_path)
+    trainer, _ = _run_trainer(config, tmp_path, "mluv")
+    model = trainer.model
+    model.eval()
+    out = tmp_path / "mluv.pth"
+    freeze_torchscript_property(model, config["model"], str(out))
+
+    frozen = torch.jit.load(str(out), map_location="cpu")
+    model = model.cpu()
+    sel = [int(nn) for nn in model.atomic_model.get_sel()]
+    assert frozen.get_sel() == sel
+    assert frozen.mixed_types() == model.atomic_model.mixed_types()
+    assert frozen.get_var_name() == "uparam"
+    assert frozen.get_dim_uparam() == 1 + sum(sel)
+    assert frozen.get_dim_fparam() == 1
+    assert json.loads(frozen.get_model_def_script())["descriptor"]["sel"] == sel
+    # the Python evaluator calls `forward`; this file is for the C++ interface
+    # a raise inside a scripted method reaches Python as torch.jit.Error
+    with pytest.raises(torch.jit.Error, match="takes the checkpoint"):
+        frozen(
+            torch.zeros(1, 3, device="cpu"),
+            torch.zeros(1, 1, dtype=torch.long, device="cpu"),
+        )
+
+    # the last frame of the toy system, the list built the DeePMD way
+    set_dir = sys_dir / "set.000"
+    coord = np.load(set_dir / "coord.npy")[-1].reshape(1, -1)
+    box = np.load(set_dir / "box.npy")[-1].reshape(1, 9)
+    atype = np.loadtxt(sys_dir / "type.raw").astype(np.int64).reshape(1, -1)
+    fparam = np.load(set_dir / "fparam.npy")[-1].reshape(1, 1)
+    with torch.device("cpu"):
+        ext_coord, ext_atype, mapping, nlist = extend_input_and_build_neighbor_list(
+            torch.tensor(coord, device="cpu"),
+            torch.tensor(atype, device="cpu"),
+            model.atomic_model.get_rcut(),
+            sel,
+            mixed_types=model.atomic_model.mixed_types(),
+            box=torch.tensor(box, device="cpu"),
+        )
+        fp = torch.tensor(fparam, device="cpu")
+        with torch.no_grad():
+            eager = model.forward_lower(ext_coord, ext_atype, nlist, mapping, fp)
+            traced = frozen.forward_lower(
+                ext_coord, ext_atype, nlist, mapping, fp, None, None, False, None
+            )
+    assert torch.allclose(traced["atom_uparam"], eager["atom_uparam"], atol=1e-6)
+    assert torch.allclose(traced["uparam"], eager["uparam"], atol=1e-6)
+
+
 def test_mluv_pair_head_projected_and_sparse():
     """The pair network takes the projected descriptors and runs on the
     channel-carrying slots only; its result equals a loop over the slots.
@@ -993,3 +1061,92 @@ def test_mluv_rebuilt_head_keeps_weights():
     fit.set_channels([("Ni", 3, 2), ("O", 2, 1)], 4.0, 6)
     assert torch.equal(fit.v_proj.weight, before)
     assert torch.equal(fit.v_pair_net.layers[0].matrix, pair_before)
+
+
+def test_mluv_dpa4c_traced_for_the_c_interface(tmp_path, monkeypatch):
+    """A model with a DPA4C descriptor (the dpa4c-mini preset) is evaluated
+    eagerly and frozen as a traced module for the C++ interface.
+    """
+    from deepmd.infer.deep_eval import (
+        DeepEval,
+    )
+    from deepmd.infer.model_test.mluv import (
+        MLUVTester,
+    )
+    from deepmd.pt.entrypoints.main import (
+        freeze as freeze_entry,
+    )
+    from deepmd.pt.utils.nlist import (
+        extend_input_and_build_neighbor_list,
+    )
+    from deepmd.utils.data import (
+        DeepmdData,
+    )
+
+    sys_dir = tmp_path / "data"
+    _write_system(sys_dir, TYPE_MAP, term_table=True, seed=0)
+    config = deepcopy(MLUV_CONFIG)
+    config["model"]["descriptor"] = {
+        "rcut": 4.0,
+        "sel": [12],
+        "channels": 8,
+        "lmax": 2,
+        "seed": 1,
+    }
+    config["model"]["preset"] = "dpa4c-mini-v20260911"
+    config["training"]["training_data"]["systems"] = [str(sys_dir)]
+    monkeypatch.chdir(tmp_path)
+    trainer, losses = _run_trainer(config, tmp_path, "mluv")
+    assert losses[-1] < losses[0]
+    model = trainer.model
+    model.eval()
+    nv = model.atomic_model.fitting_net.nv
+    assert nv == 12
+
+    # the evaluator keeps the model eager: the descriptor does not script
+    dp = DeepEval(str(tmp_path / "model.ckpt.pt"))
+    assert type(dp.deep_eval).__module__ == "deepmd.pt.infer.deep_eval"
+    data = DeepmdData(str(sys_dir), set_prefix="set", type_map=dp.get_type_map())
+    errors = MLUVTester(dp).run(data, str(sys_dir), float("inf"), None)
+    assert "mae_u" in errors and "mae_v" in errors
+
+    # the freeze entry point traces the model
+    frozen = tmp_path / "frozen.pth"
+    freeze_entry(str(tmp_path / "model.ckpt.pt"), str(frozen))
+    scripted = torch.jit.load(str(frozen), map_location="cpu")
+    assert scripted.get_dim_uparam() == 1 + nv
+    assert list(scripted.get_sel()) == [12]
+    assert scripted.mixed_types()
+
+    set_dir = sys_dir / "set.000"
+    coord_np = np.load(set_dir / "coord.npy")[-1].reshape(1, -1)
+    box_np = np.load(set_dir / "box.npy")[-1].reshape(1, 9)
+    atype_np = np.loadtxt(sys_dir / "type.raw").astype(np.int64).reshape(1, -1)
+    fparam_np = np.load(set_dir / "fparam.npy")[-1].reshape(1, 1)
+    for device in ["cpu"] + (["cuda"] if torch.cuda.is_available() else []):
+        # the traced module follows the device of its inputs; every tensor
+        # is made on the device it names
+        with torch.device(device):
+            coord = torch.tensor(coord_np)
+            box = torch.tensor(box_np)
+            atype = torch.tensor(atype_np)
+            fparam = torch.tensor(fparam_np)
+            ext_coord, ext_atype, mapping, nlist = extend_input_and_build_neighbor_list(
+                coord, atype, 4.0, [12], mixed_types=True, box=box
+            )
+            with torch.no_grad():
+                eager = model.to(device).forward_lower(
+                    ext_coord, ext_atype, nlist, mapping, fparam
+                )["atom_uparam"]
+                traced = scripted.to(device).forward_lower(
+                    ext_coord,
+                    ext_atype,
+                    nlist,
+                    mapping,
+                    fparam,
+                    None,
+                    None,
+                    False,
+                    None,
+                )["atom_uparam"]
+        torch.testing.assert_close(traced, eager, rtol=1e-5, atol=1e-6)
