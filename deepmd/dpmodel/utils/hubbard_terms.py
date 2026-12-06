@@ -24,6 +24,10 @@ TERM_WIDTH = 6
 # columns of one term row
 DIST_TOL = 0.01
 # window in A when a V term matches a pair distance
+SHELL_TOL = 0.25
+# a pair without a term this close to a listed distance of its channel
+# pair lies in a shell that hp.x listed in part (it reports the nearest
+# image of every pair of atoms only); the mluv fitting gives it no label
 _ORBITALS = "spdfg"
 _MAX_IMAGES = 8
 # largest number of periodic images per direction expand_terms may allocate

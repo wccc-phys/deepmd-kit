@@ -258,7 +258,7 @@ class MLUVFitting(MLUFitting):
         u_avg: np.ndarray | None = None,
         u_std: np.ndarray | None = None,
         v_avg: np.ndarray | None = None,
-        v_std: float | None = None,
+        v_std: np.ndarray | float | None = None,
     ) -> None:
         """Set the channel table and build the V head.
 
@@ -277,7 +277,9 @@ class MLUVFitting(MLUFitting):
         v_avg
             Per-channel-pair V mean (indexed ``min*nc + max``); defaults to 0.
         v_std
-            The single shared V deviation; defaults to 1.
+            Per-channel-pair V deviation, indexed like ``v_avg``; a single
+            number or None gives that deviation for every pair (1 by
+            default).
         """
         channels = [(str(el), int(n), int(l)) for el, n, l in channels]
         if self.channels is not None and self.channels != channels:
@@ -344,11 +346,17 @@ class MLUVFitting(MLUFitting):
             if v_avg is None
             else np.asarray(v_avg, dtype=np.float64)
         )
-        v_std = 1.0 if v_std is None else float(v_std)
+        v_std = (
+            np.ones(nc * nc, dtype=np.float64)
+            if v_std is None
+            else np.broadcast_to(
+                np.asarray(v_std, dtype=np.float64).reshape(-1), (nc * nc,)
+            ).copy()
+        )
         self._set_buffer("u_avg", torch.tensor(u_avg, dtype=self.prec, device=device))
         self._set_buffer("u_std", torch.tensor(u_std, dtype=self.prec, device=device))
         self._set_buffer("v_avg", torch.tensor(v_avg, dtype=self.prec, device=device))
-        self._set_buffer("v_std", torch.tensor([v_std], dtype=self.prec, device=device))
+        self._set_buffer("v_std", torch.tensor(v_std, dtype=self.prec, device=device))
         self._build_v_nets()
 
     def _build_v_nets(self) -> None:
@@ -463,6 +471,15 @@ class MLUVFitting(MLUFitting):
         """Build the V head from the incoming state dict when it is missing."""
         if self.channels is None:
             self.rebuild_from_state_dict(state_dict)
+        key = f"{prefix}v_std"
+        if (
+            key in state_dict
+            and state_dict[key].numel() == 1
+            and self.v_std.numel() > 1
+        ):
+            # a checkpoint of the time of one shared deviation: that number
+            # is the deviation of every pair, so the model stays the same
+            state_dict[key] = state_dict[key].reshape(1).expand(self.v_std.shape)
         super()._load_from_state_dict(
             state_dict,
             prefix,
@@ -711,10 +728,13 @@ class MLUVFitting(MLUFitting):
         h_in = torch.cat([p_i, p_j, g_out, p_feat], dim=-1)
         h_in_rev = torch.cat([p_j, p_i, g_out, p_feat], dim=-1)
         v_pair = 0.5 * (self.v_pair_net(h_in) + self.v_pair_net(h_in_rev))
-        # per-channel-pair mean and the shared deviation
+        # the mean and the deviation of the channel pair
         c_lo = torch.minimum(ci, cj)
         c_hi = torch.maximum(ci, cj)
-        v_pair = v_pair * self.v_std + self.v_avg[c_lo * nc + c_hi].unsqueeze(-1)
+        v_idx = c_lo * nc + c_hi
+        v_pair = v_pair * self.v_std[v_idx].unsqueeze(-1) + self.v_avg[v_idx].unsqueeze(
+            -1
+        )
         vv = (
             torch.zeros((nf * nloc * nv, 1), dtype=prec, device=dist.device)
             .index_copy(0, sel, v_pair)
@@ -782,7 +802,7 @@ class MLUVFitting(MLUFitting):
                 u_avg=variables_uv["u_avg"] if variables_uv else None,
                 u_std=variables_uv["u_std"] if variables_uv else None,
                 v_avg=variables_uv["v_avg"] if variables_uv else None,
-                v_std=variables_uv["v_std"].ravel()[0] if variables_uv else None,
+                v_std=variables_uv["v_std"] if variables_uv else None,
             )
             obj.v_pair_net = FittingNet.deserialize(nets_v["pair"])
             obj.v_radial_net = FittingNet.deserialize(nets_v["radial"])

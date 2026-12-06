@@ -276,7 +276,7 @@ def test_assign_term_labels_matches_numpy():
         j_loc[0, i, kk] = j
     channel_of_type = torch.tensor([0, 1], dtype=torch.long, device=DEVICE)
 
-    u_label, u_mask, v_label, v_mask = assign_term_labels(
+    u_label, u_mask, v_label, v_mask, v_listed = assign_term_labels(
         terms, dist, cid_i, cid_j, j_loc, channel_of_type
     )
 
@@ -311,8 +311,72 @@ def test_assign_term_labels_matches_numpy():
     for i, j in [(0, 3), (1, 2), (1, 3), (2, 1), (3, 0), (3, 1)]:
         assert float(v_label[0, i, pairs.index((i, j))]) == pytest.approx(0.3)
 
-    # the zero rule: a pair type with no term (O-O) labels 0
+    # the zero rule: a pair type with no term (O-O) labels 0, and is not a
+    # value of the table; every Ni-Ni and Ni-O slot is one
     assert float(v_label[0, 2, pairs.index((2, 3))]) == 0.0
+    for i, j in pairs:
+        listed = bool(v_listed[0, i, pairs.index((i, j))])
+        assert listed == (atype[i] == 0 or atype[j] == 0)
+
+
+def test_assign_term_labels_partly_listed_shell():
+    """A pair without a term that lies in a shell the table lists in part
+    (hp.x reports the nearest image of every pair of atoms only) gets no
+    label; away from every listed distance of its channel pair it keeps 0.
+
+    Toy structure: Ni at 0 and 1.5 A, O at 2.0 A (from Ni 0) and 2.05 A
+    (from Ni 1).  The table lists Ni-O at 2.0 A only.
+    """
+    coord, atype, box = _toy_structure()
+    natoms = len(atype)
+    pairs = [(i, j) for i in range(natoms) for j in range(natoms) if i != j]
+    nf, nloc, nv = 1, natoms, len(pairs)
+    dist = torch.zeros(nf, nloc, nv, device=DEVICE)
+    cid_i = torch.zeros(nf, nloc, dtype=torch.long, device=DEVICE)
+    cid_j = torch.zeros(nf, nloc, nv, dtype=torch.long, device=DEVICE)
+    j_loc = torch.zeros(nf, nloc, nv, dtype=torch.long, device=DEVICE)
+    cid_i[0] = torch.tensor([0, 0, 1, 1], dtype=torch.long, device=DEVICE)
+    for kk, (i, j) in enumerate(pairs):
+        dist[0, i, kk] = float(np.linalg.norm(coord[j] - coord[i]))
+        cid_j[0, i, kk] = cid_i[0, j]
+        j_loc[0, i, kk] = j
+    channel_of_type = torch.tensor([0, 1], dtype=torch.long, device=DEVICE)
+
+    def slot(i, j) -> tuple:
+        return (0, i, pairs.index((i, j)))
+
+    def run(rows, **kwargs) -> tuple:
+        terms = torch.tensor([rows], dtype=env.GLOBAL_PT_FLOAT_PRECISION, device=DEVICE)
+        return assign_term_labels(
+            terms, dist, cid_i, cid_j, j_loc, channel_of_type, **kwargs
+        )[2:]
+
+    # Ni 0 - O 2 at 2.0 A: listed; Ni 1 - O 3 at 2.05 A: in the shell, no
+    # label; Ni 0 - O 3 at 2.54 A and Ni 1 - O 2 at 2.5 A: the label 0 stays
+    v_label, v_mask, v_listed = run([[NI_3D, O_2P, 0, 0, 2.0, 0.7]])
+    assert bool(v_mask[slot(0, 2)]) and bool(v_listed[slot(0, 2)])
+    assert float(v_label[slot(0, 2)]) == pytest.approx(0.7)
+    assert bool(v_listed[slot(2, 0)])
+    assert not bool(v_mask[slot(1, 3)]) and not bool(v_listed[slot(1, 3)])
+    assert not bool(v_mask[slot(3, 1)])
+    for s in (slot(0, 3), slot(1, 2), slot(3, 0), slot(2, 1)):
+        assert bool(v_mask[s]) and not bool(v_listed[s])
+        assert float(v_label[s]) == 0.0
+    # a channel pair without a term keeps 0 on every pair
+    for s in (slot(0, 1), slot(1, 0), slot(2, 3), slot(3, 2)):
+        assert bool(v_mask[s]) and float(v_label[s]) == 0.0
+
+    # a window narrower than the gap leaves the pair of the shell to 0
+    v_label, v_mask, _ = run([[NI_3D, O_2P, 0, 0, 2.0, 0.7]], shell_tol=0.03)
+    assert bool(v_mask[slot(1, 3)]) and float(v_label[slot(1, 3)]) == 0.0
+
+    # the window does not look at the atoms a term names: the pair at
+    # 2.05 A is near the listed distance whoever the term names
+    v_label, v_mask, v_listed = run([[NI_3D, O_2P, 1, 3, 2.0, 0.7]])
+    assert bool(v_listed[slot(0, 2)]) and float(v_label[slot(0, 2)]) == pytest.approx(
+        0.7
+    )
+    assert not bool(v_mask[slot(1, 3)])
 
 
 def test_assign_term_labels_nearest_distance():
@@ -350,7 +414,7 @@ def test_assign_term_labels_nearest_distance():
             cid_j[0, i, kk] = cid_i[0, j]
             j_loc[0, i, kk] = j
         channel_of_type = torch.tensor([0, 1], dtype=torch.long, device=DEVICE)
-        _, _, v_label, _ = assign_term_labels(
+        _, _, v_label, _, _ = assign_term_labels(
             terms, dist, cid_i, cid_j, j_loc, channel_of_type
         )
         return v_label
@@ -521,7 +585,10 @@ def _write_system(
         rows = np.zeros((NFRAMES, 4, 6))
         rows[:, 0] = [ni, 0, 0, 0, 0, 5.0]
         rows[:, 1] = [ni, ni, 0, 0, 2.9, -0.3]
-        rows[:, 2] = [ni, o, 0, 0, 2.0, 0.25]
+        # every Ni-O pair carries a V (no distance): the pairs of the random
+        # frames are listed, as a term with a fixed distance would not list
+        # them
+        rows[:, 2] = [ni, o, 0, 0, 0.0, 0.25]
         np.save(set_dir / "uparam.npy", rows.astype(np.float64))
     else:
         values = rng.randn(NFRAMES, NATOMS) * 0.5 + 3.0
@@ -615,6 +682,15 @@ def test_mluv_trainer_term_table(tmp_path, monkeypatch):
     assert fit.requires_pair_geometry
     # per-channel U statistics were computed from the term values
     assert float(fit.u_std[0]) > 0
+    # the V statistics are those of every channel pair: the mean of its
+    # terms; the deviation of its terms, but at least a third of the mean
+    # (the toy terms give one value per pair, so that third is the deviation)
+    # and 1 for a pair without a term
+    assert float(fit.v_avg[0]) == pytest.approx(-0.3)
+    assert float(fit.v_avg[1]) == pytest.approx(0.25)
+    assert float(fit.v_std[0]) == pytest.approx(0.1)
+    assert float(fit.v_std[1]) == pytest.approx(0.25 / 3)
+    assert float(fit.v_std[3]) == 1.0
     # the checkpoint exists for the freeze test
     assert (tmp_path / "model.ckpt.pt").exists()
 
@@ -1016,13 +1092,10 @@ def test_mluv_pair_head_projected_and_sparse():
                         + fit.v_pair_net(h_rev.reshape(1, -1))
                     )[0, 0]
                 )
-                ref = (
-                    ref * fit.v_std
-                    + fit.v_avg[
-                        torch.minimum(cid[ii], cid[jj]) * nc
-                        + torch.maximum(cid[ii], cid[jj])
-                    ]
+                v_idx = torch.minimum(cid[ii], cid[jj]) * nc + torch.maximum(
+                    cid[ii], cid[jj]
                 )
+                ref = ref * fit.v_std[v_idx] + fit.v_avg[v_idx]
                 assert float(vv[0, ii, v]) == pytest.approx(float(ref), abs=1e-10)
     # the V of the slot on He is 0 although it is a real neighbor
     assert float(vv[0, 0, 1]) == 0.0

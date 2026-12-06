@@ -18,8 +18,13 @@ atoms and of the neighbor-list slots are recovered from the terms by
   with ``distance = 0`` matches every distance and ranks behind every
   distance-specific term, so the result does not depend on the row order.
   Candidates that tie exactly on ``|r_ik - distance|`` contribute the mean
-  of their values.  No match: 0.  Slots where either end carries no channel
-  are invalid and not in the loss.
+  of their values.  A pair that no term matches has the label 0, unless it
+  lies within :data:`deepmd.dpmodel.utils.hubbard_terms.SHELL_TOL` of a
+  listed distance of its channel pair: hp.x reports the nearest image of
+  every pair of atoms only, so a shell of a distorted structure is listed
+  in part, and such a pair has the V of its listed neighbours -- it gets
+  no label and is left out of the loss.  Slots where either end carries no
+  channel are invalid and not in the loss.
 
 Terms whose distance lies beyond the descriptor cutoff can never be matched;
 they are counted once at training start and reported.
@@ -75,7 +80,8 @@ def assign_term_labels(
     j_loc: torch.Tensor,
     channel_of_type: torch.Tensor,
     dist_tol: float | None = None,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    shell_tol: float | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Assign U and V labels of the term table to atoms and nlist slots.
 
     All inputs live on the same device.
@@ -98,16 +104,23 @@ def assign_term_labels(
         Channel id of every atom type of the model, ``(ntypes,)``.
     dist_tol
         Tolerance of the distance rule of V terms.
+    shell_tol
+        Distance within which a pair without a term counts as lying in a
+        listed shell of its channel pair.
 
     Returns
     -------
     tuple
-        ``u_label (nf, nloc)``, ``u_mask (nf, nloc)``,
-        ``v_label (nf, nloc, nv)`` and ``v_mask (nf, nloc, nv)``.
+        ``u_label (nf, nloc)``, ``u_mask (nf, nloc)``, ``v_label (nf, nloc,
+        nv)``, ``v_mask (nf, nloc, nv)`` and ``v_listed (nf, nloc, nv)``:
+        the label of a slot is trained and tested where ``v_mask`` holds,
+        and is a value of the table where ``v_listed`` holds.
     """
     nf, nmax, _ = terms.shape
     if dist_tol is None:
         dist_tol = _hubbard_terms().DIST_TOL
+    if shell_tol is None:
+        shell_tol = _hubbard_terms().SHELL_TOL
     nloc = cid_i.shape[1]
     nv = cid_j.shape[-1]
     device = terms.device
@@ -187,16 +200,23 @@ def assign_term_labels(
     best_score = torch.full((nf, nloc, nv), big, dtype=tval.dtype, device=device)
     best_sum = torch.zeros(nf, nloc, nv, dtype=tval.dtype, device=device)
     best_cnt = torch.zeros(nf, nloc, nv, dtype=torch.long, device=device)
+    # gap between every slot and the nearest listed distance of its channel
+    # pair (either direction, whatever atoms the term names)
+    near_gap = torch.full((nf, nloc, nv), big, dtype=tval.dtype, device=device)
     # walk the term rows in chunks that bound the intermediate memory
     slots_per_frame = max(nloc * nv, 1)
     chunk = max(1, int(2**24 // max(nf * slots_per_frame, 1)))
     t0 = 0
     while t0 < nmax:
         t1 = min(t0 + chunk, nmax)
+        d4 = tdist[:, t0:t1][:, :, None, None]
+        diff = (d4 - dist[:, None, :, :]).abs()
+        near = torch.where(
+            pair_match[:, t0:t1] & (d4 > 0), diff, torch.full_like(diff, big)
+        )
+        near_gap = torch.minimum(near_gap, near.min(dim=1).values)
         m = v_match[:, t0:t1]
         if m.any():
-            d4 = tdist[:, t0:t1][:, :, None, None]
-            diff = (d4 - dist[:, None, :, :]).abs()
             # distance-0 candidates match every pair but rank last
             sc = torch.where(d4 > 0, diff, torch.full_like(diff, big))
             sc = torch.where(m, sc, torch.full_like(sc, big))
@@ -229,8 +249,14 @@ def assign_term_labels(
         best_sum / best_cnt.clamp(min=1).to(tval.dtype),
         torch.zeros_like(best_sum),
     )
-    v_mask = (cid_i >= 0).unsqueeze(-1) & (cid_j >= 0)
-    return u_label, u_mask, v_label, v_mask
+    valid = (cid_i >= 0).unsqueeze(-1) & (cid_j >= 0)
+    v_listed = valid & has_v
+    # hp.x lists the nearest image of every pair of atoms only: the other
+    # pairs of a listed shell have no term and get no label; the zero of
+    # the rule would contradict their listed neighbours at the same
+    # distance.  A pair away from every listed distance keeps the label 0.
+    v_mask = valid & (has_v | (near_gap > shell_tol))
+    return u_label, u_mask, v_label, v_mask, v_listed
 
 
 def count_terms_beyond_rcut(
@@ -281,7 +307,8 @@ class MLUVLoss(TaskLoss):
         beta : float
             ``beta`` parameter in ``smooth_mae``.
         out_bias, out_std : list | None
-            Unused for mluv; the fitting carries the per-channel statistics.
+            Unused for mluv; the fitting carries the statistics of every
+            channel and of every channel pair.
         """
         super().__init__()
         if metric is None:
@@ -428,7 +455,10 @@ class MLUVLoss(TaskLoss):
                 )
             self._warned_beyond_rcut = True
 
-        u_label, u_mask, v_label, v_mask = assign_term_labels(
+        # the V loss covers the listed pairs and the pairs far from every
+        # listed distance (towards 0); the pairs of a partly listed shell
+        # carry no label
+        u_label, u_mask, v_label, v_mask, _ = assign_term_labels(
             terms, dist, cid_i, cid_j, j_loc, fitting.channel_of_type
         )
         atom_pred = model_pred[f"atom_{var_name}"]  # (nf, nloc, 1 + nv)
@@ -444,7 +474,7 @@ class MLUVLoss(TaskLoss):
         c_hi = torch.maximum(cid_i.clamp(min=0).unsqueeze(-1), cid_j.clamp(min=0))
         v_pair = c_lo * nc + c_hi
         v_avg = fitting.v_avg[v_pair]
-        v_std = fitting.v_std
+        v_std = fitting.v_std[v_pair]
 
         u_pred_n = (u_pred - u_avg) / u_std
         u_targ_n = (u_label - u_avg) / u_std

@@ -60,7 +60,10 @@ distance wins; a term without a distance only when nothing else matches; exact t
 averaged. The result never depends on the row order. The window is 0.01 A because the
 benchmark contains two V shells only 17 mA apart (VO2, 3.505 and 3.522 A).
 
-Every pair that no term matches has V = 0.
+Every pair that no term matches has V = 0 -- with one exception for the labels of the
+`mluv` fitting (section 4): hp.x reports the nearest image of every pair of atoms only,
+so a shell of a distorted structure is listed in part, and a pair within 0.25 A of a
+listed distance of its channel pair but without a term gets no label.
 
 ### 1.3 Human-readable form
 
@@ -165,11 +168,21 @@ Slot `k` of atom `i` is nlist slot `k`: V between atom `i` and that neighbor.
 ### 3.3 Loss `loss.type = "mluv"`
 
 - **U**: as `mlu`, on atoms with a U label.
-- **V**: on slots where both ends carry a channel. The label is the value of the term
-  that matches the pair, else 0.
+- **V**: on the slots where both ends carry a channel. The label is the value of the
+  term that matches the pair; a pair that no term matches and that lies away from
+  every listed distance of its channel pair has the label 0, which keeps V local; a
+  pair within 0.25 A of a listed distance lies in a shell that hp.x listed in part
+  and has no label (section 4).
 
-Statistics ignore missing labels: U mean and deviation per channel, V mean per channel
-pair and one shared deviation.
+Statistics ignore missing labels: U mean and deviation per channel, V mean and deviation
+per channel pair (1 where a pair has no term). An error counts in units of the deviation
+of its channel or channel pair. The deviation of a channel pair is that of its terms,
+but at least a third of the magnitude of its mean: the network output reaches V = 0
+through it, and the pairs of the benchmark that keep one V over the whole lattice scan
+would otherwise ask for outputs of a hundred.
+
+`dp test` reports the V error on the pairs of the table; the pairs pulled towards 0
+are reported apart.
 
 ---
 
@@ -183,8 +196,17 @@ For one frame:
 3. **V label** of slot `k` of atom `i`: the value of the V term nearest in distance
    among those for which `{c_i, c_j}` equals the term's channel pair,
    `|r_ik - distance| <= 0.01` when a distance is given (a term without a distance only
-   when no other matches), and the atoms match when atom indices are given. No match: 0.
-   Invalid (not in the loss) when either end carries no channel.
+   when no other matches), and the atoms match when atom indices are given. No match:
+   0 when no listed distance of the channel pair lies within 0.25 A of `r_ik`, else
+   no label. Invalid (not in the loss) when either end carries no channel.
+
+The exception comes from hp.x: it reports the V of the nearest image of every pair of
+atoms, one row per pair, so in a distorted structure a shell is listed in part -- VO2
+lists 3.505 and 3.520 A of a shell that also holds 3.540 and 3.555 A. The pairs without
+a row have the V of their listed neighbours, and the 0 of the rule contradicted them:
+no model tells 3.520 A from 3.540 A, so the listed pairs came out at 130--170 meV and
+the others were pulled away from their V (owner, 2026-12-07). Where a shell is listed
+whole the fit was at the meV level from the start (NiO 2.8, FeO 0.7 meV).
 
 Terms whose distance lies beyond the descriptor cutoff cannot be assigned; the trainer
 counts and reports them.
@@ -251,8 +273,13 @@ width changes from 1 to `1 + nv` (`dim_uparam` in the metadata).
   production MD is chosen per case later.
 - Models: `mlu` atomic, `mlu` frame, `mluv`.
 - The training set is the test set. Three parity plots: per-atom U, per-frame U
-  (mean over the atoms with a U label), per-pair V. One total RMSE per plot in meV,
-  no grouping.
+  (mean over the atoms with a U label), per-pair V on the pairs of the table. One
+  total RMSE per plot in meV, no grouping.
+- One parity figure per system as well, in the format of the `plot_dptest` cell of the
+  project owner's MSST_diamond notebook (owner, 2026-12-07): a row of panels, scatter
+  points with black edges, the dashed diagonal, a legend that carries the RMSE, the MAE
+  and the number of points, and the inset histogram of |DFT - ML|; no further panel
+  next to the inset.
 
 ---
 

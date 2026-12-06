@@ -2,11 +2,13 @@
 """Testing of an ``mluv`` model: Hubbard U and V errors.
 
 ``dp test`` reports the U error on the atoms with a U label and the V error
-on the neighbor-list slots whose both ends carry a channel, with the labels
+on the neighbor-list slots that a term of the table matches, with the labels
 recovered from the term table by the same assignment the training loss uses
-(:func:`deepmd.pt.loss.mluv.assign_term_labels`).  Detail files carry the
-prediction and label of the U atoms and of the valid V slots.  The tester is
-PyTorch-only, like the ``mluv`` fitting itself.
+(:func:`deepmd.pt.loss.mluv.assign_term_labels`).  The pairs far from every
+listed distance, which the training pulls towards 0, are reported apart.
+Detail files carry the prediction and label of the U atoms and of the V
+slots: ``.v.out`` the pairs of the table, ``.v0.out`` the others.  The
+tester is PyTorch-only, like the ``mluv`` fitting itself.
 """
 
 import logging
@@ -61,6 +63,8 @@ class MLUVTester(ModelTester):
         ("rmse_u", "HUBBARD U  RMSE            : {} eV"),
         ("mae_v", "HUBBARD V  MAE             : {} eV"),
         ("rmse_v", "HUBBARD V  RMSE            : {} eV"),
+        ("mae_v0", "HUBBARD V  MAE  (no term) : {} eV"),
+        ("rmse_v0", "HUBBARD V  RMSE (no term) : {} eV"),
     )
 
     def __init__(self, dp: Any, *, atomic: bool = True) -> None:
@@ -336,7 +340,7 @@ class MLUVTester(ModelTester):
                 )
             channel_of_type = model.atomic_model.fitting_net.channel_of_type
         u_pred = torch.as_tensor(np.asarray(atom_prediction[:, :, 0], dtype=np.float64))
-        u_label, u_mask, v_label, v_mask = assign_term_labels(
+        u_label, u_mask, v_label, v_mask, v_listed = assign_term_labels(
             terms_t, dist, cid_i, cid_j, j_loc, channel_of_type
         )
 
@@ -346,10 +350,18 @@ class MLUVTester(ModelTester):
             errors["mae_u"] = (mae(u_diff), u_diff.size)
             errors["rmse_u"] = (rmse(u_diff), u_diff.size)
         if model is not None:
-            v_diff = (v_pred - v_label)[v_mask].cpu().numpy()
+            # the V error is taken on the pairs of the table; the pairs far
+            # from every listed distance are trained towards 0 and reported
+            # apart
+            v_diff = (v_pred - v_label)[v_listed].cpu().numpy()
             if v_diff.size:
                 errors["mae_v"] = (mae(v_diff), v_diff.size)
                 errors["rmse_v"] = (rmse(v_diff), v_diff.size)
+            v_zero = v_mask & ~v_listed
+            v_diff0 = (v_pred - v_label)[v_zero].cpu().numpy()
+            if v_diff0.size:
+                errors["mae_v0"] = (mae(v_diff0), v_diff0.size)
+                errors["rmse_v0"] = (rmse(v_diff0), v_diff0.size)
 
         if context.detail_path is not None:
             for index in range(nframes):
@@ -367,18 +379,23 @@ class MLUVTester(ModelTester):
                     append=False,
                 )
                 if model is not None:
-                    vm = v_mask[index]
-                    save_txt_file(
-                        _detail_output_path(context, ".v.out", frame=frame),
-                        np.hstack(
-                            (
-                                v_label[index][vm].reshape(-1, 1).cpu().numpy(),
-                                v_pred[index][vm].reshape(-1, 1).cpu().numpy(),
-                            )
-                        ),
-                        header=f"{context.system} - {frame}: data_v pred_v",
-                        append=False,
-                    )
+                    for suffix, sel, name in (
+                        (".v.out", v_listed[index], "data_v pred_v"),
+                        (".v0.out", v_zero[index], "zero_v pred_v"),
+                    ):
+                        if not bool(sel.any()):
+                            continue
+                        save_txt_file(
+                            _detail_output_path(context, suffix, frame=frame),
+                            np.hstack(
+                                (
+                                    v_label[index][sel].reshape(-1, 1).cpu().numpy(),
+                                    v_pred[index][sel].reshape(-1, 1).cpu().numpy(),
+                                )
+                            ),
+                            header=f"{context.system} - {frame}: {name}",
+                            append=False,
+                        )
         return errors
 
 

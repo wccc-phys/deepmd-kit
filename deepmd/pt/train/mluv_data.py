@@ -12,9 +12,9 @@ training system are scanned once at start-up.  The scan collects
 - the U mean and deviation per channel from the U term values (a term that
   applies to every atom of its channel is weighted by the number of atoms
   of that element; missing labels are simply absent);
-- the V mean per channel pair and one shared deviation, from the V term
-  values.  The shared deviation is computed over the term values only; the
-  zeros of the pairs without a term are not included.
+- the V mean and deviation per channel pair, from the V term values.  They
+  are computed over the term values only; the zeros of the pairs without a
+  term are not included.
 
 Term codes refer to the 1-based index in the *system's* ``type_map``; their
 conversion to the model's type domain happens per frame in the data loader
@@ -34,6 +34,10 @@ log = logging.getLogger(__name__)
 
 #: Floor of the computed deviations (as for the data statistics).
 _STD_PROTECTION = 1e-2
+#: A pair without a term is trained towards 0, a distance of at most this
+#: many deviations from the mean V of its channel pair: the deviation of a
+#: pair is not smaller than a third of its mean
+_ZERO_REACH = 3.0
 
 
 def setup_mluv_from_data(_model: object, _training_data: object) -> None:
@@ -63,13 +67,12 @@ def _scan_term_tables(
     model_type_map: list[str],
     rcut: float,
     dist_tol: float,
-) -> tuple[int, list[tuple[str, int, int]], dict, dict, list, int]:
+) -> tuple[int, list[tuple[str, int, int]], dict, dict, int]:
     """Scan the term tables of every system.
 
-    Returns ``(nmax, channels, u_stat, v_stat, v_tot, n_beyond_rcut)``.
-    ``u_stat`` maps ``(element, n, l)`` to ``[sum, sum of squares, weight]``,
-    ``v_stat`` maps the sorted pair of two channel tuples to the same triple,
-    and ``v_tot`` holds the shared ``[sum, sum of squares, count]``.
+    Returns ``(nmax, channels, u_stat, v_stat, n_beyond_rcut)``.
+    ``u_stat`` maps ``(element, n, l)`` to ``[sum, sum of squares, weight]``
+    and ``v_stat`` the sorted pair of two channel tuples to the same triple.
     """
     from deepmd.dpmodel.utils.hubbard_terms import (
         collect_channels,
@@ -80,7 +83,6 @@ def _scan_term_tables(
     seen: set[tuple[str, int, int]] = set()
     u_stat: dict[tuple[str, int, int], list] = defaultdict(lambda: [0.0, 0.0, 0.0])
     v_stat: dict[tuple, list] = defaultdict(lambda: [0.0, 0.0, 0.0])
-    v_tot = [0.0, 0.0, 0.0]
     n_beyond = 0
 
     def decode(code: int, el_of_idx: dict[int, str]) -> tuple[str, int, int] | None:
@@ -200,9 +202,6 @@ def _scan_term_tables(
                     st[0] += float(vv.sum())
                     st[1] += float((vv**2).sum())
                     st[2] += float(vv.size)
-                    v_tot[0] += float(vv.sum())
-                    v_tot[1] += float((vv**2).sum())
-                    v_tot[2] += float(vv.size)
                 n_beyond += int(
                     ((v_rows[:, 4] > 0) & (v_rows[:, 4] > rcut + dist_tol)).sum()
                 )
@@ -221,7 +220,7 @@ def _scan_term_tables(
             )
     if not nmax:
         raise ValueError("The term tables of the training data are empty.")
-    return int(nmax), channels, u_stat, v_stat, v_tot, n_beyond
+    return int(nmax), channels, u_stat, v_stat, n_beyond
 
 
 def _setup_single_mluv(
@@ -237,7 +236,7 @@ def _setup_single_mluv(
     # those of the dpmodel and pt_expt backends answer get_rcut()
     rcut = float(getattr(atomic_model, "rcut", None) or atomic_model.get_rcut())
     nv = int(sum(atomic_model.get_sel()))
-    nmax, channels, u_stat, v_stat, v_tot, n_beyond = _scan_term_tables(
+    nmax, channels, u_stat, v_stat, n_beyond = _scan_term_tables(
         list(training_data.systems), model_type_map, rcut, DIST_TOL
     )
     nc = len(channels)
@@ -253,15 +252,21 @@ def _setup_single_mluv(
         u_avg[idx] = mean
         u_std[idx] = max(float(np.sqrt(var)), _STD_PROTECTION)
     v_avg = np.zeros(nc * nc, dtype=np.float64)
+    v_std = np.ones(nc * nc, dtype=np.float64)
     for pair, (s, ss, c) in v_stat.items():
         ia, ib = ch_index[pair[0]], ch_index[pair[1]]
         lo, hi = min(ia, ib), max(ia, ib)
-        v_avg[lo * nc + hi] = s / c
-    v_std = 1.0
-    if v_tot[2] > 0:
-        mean = v_tot[0] / v_tot[2]
-        var = max(v_tot[1] / v_tot[2] - mean**2, 0.0)
-        v_std = max(float(np.sqrt(var)), _STD_PROTECTION)
+        mean = s / c
+        v_avg[lo * nc + hi] = mean
+        # the deviation of the channel pair: an error of every pair counts
+        # in units of its own V, as the U of every channel does.  The network
+        # output reaches V = 0 through this deviation, so it is not taken
+        # smaller than a third of the mean
+        v_std[lo * nc + hi] = max(
+            float(np.sqrt(max(ss / c - mean**2, 0.0))),
+            abs(mean) / _ZERO_REACH,
+            _STD_PROTECTION,
+        )
     fitting.nmax = nmax
     fitting.set_channels(
         channels, rcut, nv, u_avg=u_avg, u_std=u_std, v_avg=v_avg, v_std=v_std

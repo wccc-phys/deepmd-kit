@@ -60,7 +60,9 @@ def _write_system(root, layout: str = "terms") -> None:
     rows = np.zeros((NFRAMES, 4, 6))
     rows[:, 0] = [NI_3D, 0, 0, 0, 0, 5.0]
     rows[:, 1] = [NI_3D, NI_3D, 0, 0, 2.9, -0.3]
-    rows[:, 2] = [NI_3D, O_2P, 0, 0, 2.0, 0.25]
+    # every Ni-O pair carries a V (no distance): the pairs of the random
+    # frames are listed
+    rows[:, 2] = [NI_3D, O_2P, 0, 0, 0.0, 0.25]
     if layout == "terms":
         np.save(set_dir / "uparam.npy", rows.astype(np.float64))
     elif layout == "frame":
