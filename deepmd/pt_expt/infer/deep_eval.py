@@ -1083,6 +1083,11 @@ class DeepEval(DeepEvalBackend):
             return self._dpmodel.get_dim_chg_spin()
         return int(self.metadata.get("dim_chg_spin", 0))
 
+
+    def get_dim_charge_spin(self) -> int:
+        """Alias of :meth:."""
+
+        return self.get_dim_chg_spin()
     def _no_runtime_condition_reason(self) -> str:
         """Explain why the loaded model serves no runtime charge state.
 
