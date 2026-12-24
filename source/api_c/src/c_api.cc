@@ -2740,7 +2740,7 @@ void DP_DeepPotModelDeviCompute3(DP_DeepPotModelDevi* dp,
     return;
   }
   DP_DeepPotModelDeviCompute_variant<double>(
-      dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy,
+      dp, nframes, natoms, coord, atype, cell, fparam, aparam, uparam, energy,
       force, virial, atomic_energy, atomic_virial, charge_spin);
 }
 
@@ -2763,7 +2763,7 @@ void DP_DeepPotModelDeviComputef3(DP_DeepPotModelDevi* dp,
     return;
   }
   DP_DeepPotModelDeviCompute_variant<float>(
-      dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy,
+      dp, nframes, natoms, coord, atype, cell, fparam, aparam, uparam, energy,
       force, virial, atomic_energy, atomic_virial, charge_spin);
 }
 
