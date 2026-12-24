@@ -73,11 +73,16 @@ def model_call_from_call_lower(
     do_deriv_c: bool = True,
     coord_corr_for_virial: Array | None = None,
     charge_spin: Array | None = None,
+    uparam: Array | None = None,
     neighbor_list: NeighborList | None = None,
     pass_lower_kwargs: bool = False,
     pair_excl: "PairExcludeMask | None" = None,
 ) -> dict[str, Array]:
     """Return model prediction from lower interface.
+
+    uparam is accepted for signature alignment with the dpmodel / PyTorch
+    serialization interfaces; the TF2 backend has no DFT+U input support, so
+    it is validated but not forwarded to the lower interface.
 
     Parameters
     ----------
