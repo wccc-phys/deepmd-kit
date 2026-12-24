@@ -3546,6 +3546,7 @@ def fitting_dos() -> list[Argument]:
     ]
 
 
+@fitting_args_plugin.register("population", doc=supported_backends("pt"))
 def fitting_population() -> list[Argument]:
     """Return the argument list for the population fitting network."""
     return [
@@ -6447,6 +6448,7 @@ def loss_ener_spin() -> list[Argument]:
     ]
 
 
+@loss_args_plugin.register("dos", doc=supported_backends("tf", "pt", "pt_expt", "tf2"))
 def loss_dos() -> list[Argument]:
     doc_start_pref_dos = start_pref("Density of State (DOS)")
     doc_limit_pref_dos = limit_pref("Density of State (DOS)")
@@ -6621,6 +6623,7 @@ def loss_population() -> list[Argument]:
     ]
 
 
+@loss_args_plugin.register("property", doc=supported_backends("pt", "pt_expt", "tf2"))
 def loss_property() -> list[Argument]:
     doc_loss_func = "The loss function to minimize, such as 'mae','smooth_mae'."
     doc_metric = "The metric for display. This list can include 'smooth_mae', 'mae', 'mse' and 'rmse'."
