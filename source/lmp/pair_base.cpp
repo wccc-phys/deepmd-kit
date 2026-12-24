@@ -415,6 +415,39 @@ void LAMMPS_NS::make_uparam_from_fix(LAMMPS* lmp,
   }
 }
 
+void LAMMPS_NS::make_aparam_from_fix(LAMMPS* lmp,
+                                     const std::string& id,
+                                     int dim_aparam,
+                                     std::vector<double>& aparam) {
+  auto* fix = deepmd_fix_by_id(lmp->modify, id);
+  if (!fix || !fix->peratom_flag || fix->peratom_freq <= 0 ||
+      lmp->update->ntimestep % fix->peratom_freq != 0) {
+    lmp->error->all(
+        FLERR,
+        "Fix " + id + " does not provide per-atom data on this timestep");
+  }
+  copy_atomic_parameters(lmp, fix, "fix " + id, dim_aparam, aparam, [] {});
+}
+
+void LAMMPS_NS::make_aparam_from_compute(LAMMPS* lmp,
+                                         const std::string& compute_aparam_id,
+                                         int dim_aparam,
+                                         std::vector<double>& aparam) {
+  Compute* compute = deepmd_compute_by_id(lmp->modify, compute_aparam_id);
+  if (!compute) {
+    lmp->error->all(
+        FLERR, "compute " + compute_aparam_id + " for aparam is not found");
+  }
+  copy_atomic_parameters(
+      lmp, compute, "compute " + compute_aparam_id, dim_aparam, aparam,
+      [compute] {
+        if (!(compute->invoked_flag & Compute::INVOKED_PERATOM)) {
+          compute->compute_peratom();
+          compute->invoked_flag |= Compute::INVOKED_PERATOM;
+        }
+      });
+}
+
 #ifdef USE_TTM
 void PairDeepBaseModel::make_ttm_fparam(vector<double>& fparam) {
   assert(do_ttm);
