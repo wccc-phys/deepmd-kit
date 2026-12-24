@@ -81,10 +81,10 @@ def model_call_from_call_lower(
     """Return model prediction from lower interface.
 
     uparam is accepted for signature alignment with the dpmodel / PyTorch
-    serialization interfaces and always forwarded to the lower interface (its
-    tf.function traces an uparam slot even for models without DFT+U input,
-    where it is an empty (nf, 0) tensor). The TF2 backend otherwise has no
-    DFT+U support.
+    serialization interfaces and forwarded to the lower interface when
+    supplied; lowers that trace an uparam slot unconditionally (the SavedModel
+    export) pass it positionally. The TF2 backend otherwise has no DFT+U
+    support.
 
     Parameters
     ----------
@@ -143,10 +143,13 @@ def model_call_from_call_lower(
         # step gets the same pre-excluded nlist as this upper call.
         pair_excl=pair_excl,
     )
-    # uparam is a required positional slot of the lower tf.function signature
-    # (it is traced in even when the model has no DFT+U input, shape (nf, 0)),
-    # so it must always be forwarded.
-    lower_kwargs: dict[str, Any] = {"fparam": fp, "uparam": uparam, "aparam": ap}
+    # fparam/aparam/uparam bind to the named parameters of the lower
+    # interface, so they never leak into **kwargs. uparam is forwarded only
+    # when supplied: lowers without an uparam slot (pre-uparam models and
+    # test doubles) keep the upstream argument surface.
+    lower_kwargs: dict[str, Any] = {"fparam": fp, "aparam": ap}
+    if uparam is not None:
+        lower_kwargs["uparam"] = uparam
     if pass_lower_kwargs:
         if nlist_is_formatted:
             lower_kwargs["nlist_is_formatted"] = True

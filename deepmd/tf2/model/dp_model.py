@@ -34,9 +34,41 @@ from deepmd.tf2.utils.jit import (
 )
 
 
+def _input_type_cast_maybe_uparam(
+    model: Any,
+    coord: Any,
+    *,
+    uparam: Any = None,
+    **kwargs: Any,
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any]:
+    """Cast inputs through ``model._input_type_cast``.
+
+    Tolerates both the pre-uparam signature (no ``uparam`` keyword, 7-value
+    return) and the uparam-aware signature (8-value return with ``uparam``
+    between ``fparam`` and ``aparam``); the uparam slot is ``None`` in the
+    former case.
+    """
+    try:
+        (
+            cc,
+            bb,
+            fp,
+            up,
+            ap,
+            cs,
+            spin,
+            prec,
+        ) = model._input_type_cast(coord, uparam=uparam, **kwargs)
+        return cc, bb, fp, up, ap, cs, spin, prec
+    except TypeError:
+        cc, bb, fp, ap, cs, spin, prec = model._input_type_cast(coord, **kwargs)
+        return cc, bb, fp, None, ap, cs, spin, prec
+
+
 def make_tf2_dp_model_from_dpmodel(
     dpmodel_model: type[DPModelCommon], tf2_atomicmodel: type[DPAtomicModel]
 ) -> type[DPModelCommon]:
+
     """Make a tf2 backend DP model from a DPModel backend DP model.
 
     Parameters
@@ -90,11 +122,12 @@ def make_tf2_dp_model_from_dpmodel(
             # it is discarded here.
             # Guard atomic_model too: test doubles may lack it.
             am = getattr(self, "atomic_model", None)
-            cc, bb, fp, ap, cs, _, input_prec = self._input_type_cast(
+            cc, bb, fp, up, ap, cs, _, input_prec = _input_type_cast_maybe_uparam(
+                self,
                 to_tensorflow_array(coord),
+                uparam=to_tensorflow_array(uparam),
                 box=to_tensorflow_array(box),
                 fparam=to_tensorflow_array(fparam),
-                uparam=to_tensorflow_array(uparam),
                 aparam=to_tensorflow_array(aparam),
                 charge_spin=to_tensorflow_array(charge_spin),
             )
@@ -108,6 +141,7 @@ def make_tf2_dp_model_from_dpmodel(
                 atype=to_tensorflow_array(atype),
                 box=bb,
                 fparam=fp,
+                uparam=up,
                 aparam=ap,
                 do_atomic_virial=do_atomic_virial,
                 do_deriv_c=do_deriv_c,
@@ -147,6 +181,7 @@ def make_tf2_dp_model_from_dpmodel(
                         nlist,
                         mapping=mapping,
                         fparam=fparam,
+                        uparam=uparam,
                         aparam=aparam,
                         do_atomic_virial=do_atomic_virial,
                         do_deriv_c=do_deriv_c,
@@ -176,6 +211,7 @@ def make_tf2_dp_model_from_dpmodel(
             nlist: xp.ndarray,
             mapping: xp.ndarray | None = None,
             fparam: xp.ndarray | None = None,
+            uparam: xp.ndarray | None = None,
             aparam: xp.ndarray | None = None,
             do_atomic_virial: bool = False,
             do_deriv_c: bool = True,
@@ -191,8 +227,10 @@ def make_tf2_dp_model_from_dpmodel(
             extended_coord = xp.reshape(extended_coord, (nframes, -1, 3))
             # ``_input_type_cast`` returns a ``spin`` slot (native-spin graph
             # route); tf2 has no spin lower, so it is discarded.
-            cc_ext, _, fp, ap, cs, _, input_prec = self._input_type_cast(
+            cc_ext, _, fp, up, ap, cs, _, input_prec = _input_type_cast_maybe_uparam(
+                self,
                 extended_coord,
+                uparam=to_tensorflow_array(uparam),
                 fparam=to_tensorflow_array(fparam),
                 aparam=to_tensorflow_array(aparam),
                 charge_spin=to_tensorflow_array(charge_spin),
@@ -203,6 +241,7 @@ def make_tf2_dp_model_from_dpmodel(
                 nlist,
                 mapping=to_tensorflow_array(mapping),
                 fparam=fp,
+                uparam=up,
                 aparam=ap,
                 do_atomic_virial=do_atomic_virial,
                 do_deriv_c=do_deriv_c,
