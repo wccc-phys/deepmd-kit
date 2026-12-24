@@ -414,7 +414,6 @@ void LAMMPS_NS::make_uparam_from_fix(LAMMPS* lmp,
     }
   }
 }
-}
 
 #ifdef USE_TTM
 void PairDeepBaseModel::make_ttm_fparam(vector<double>& fparam) {
