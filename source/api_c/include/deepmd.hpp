@@ -80,12 +80,12 @@ inline void _DP_DeepPotCompute<double>(DP_DeepPot* dp,
   // charge_spin == nullptr keeps the version-2 entry point so models without a
   // charge/spin embedding still work against an older libdeepmd_c.
   if (charge_spin) {
-    DP_DeepPotCompute3(dp, nframes, natom, coord, atype, cell, fparam, uparam,
-                       aparam, charge_spin, energy, force, virial,
+    DP_DeepPotCompute3(dp, nframes, natom, coord, atype, cell, fparam, aparam,
+                       uparam, charge_spin, energy, force, virial,
                        atomic_energy, atomic_virial);
   } else {
-    DP_DeepPotCompute2(dp, nframes, natom, coord, atype, cell, fparam, uparam,
-                       aparam, energy, force, virial, atomic_energy,
+    DP_DeepPotCompute2(dp, nframes, natom, coord, atype, cell, fparam, aparam,
+                       uparam, energy, force, virial, atomic_energy,
                        atomic_virial);
   }
 }
@@ -107,12 +107,12 @@ inline void _DP_DeepPotCompute<float>(DP_DeepPot* dp,
                                       float* atomic_energy,
                                       float* atomic_virial) {
   if (charge_spin) {
-    DP_DeepPotComputef3(dp, nframes, natom, coord, atype, cell, fparam, uparam,
-                        aparam, charge_spin, energy, force, virial,
+    DP_DeepPotComputef3(dp, nframes, natom, coord, atype, cell, fparam, aparam,
+                        uparam, charge_spin, energy, force, virial,
                         atomic_energy, atomic_virial);
   } else {
-    DP_DeepPotComputef2(dp, nframes, natom, coord, atype, cell, fparam, uparam,
-                        aparam, energy, force, virial, atomic_energy,
+    DP_DeepPotComputef2(dp, nframes, natom, coord, atype, cell, fparam, aparam,
+                        uparam, energy, force, virial, atomic_energy,
                         atomic_virial);
   }
 }
@@ -163,7 +163,7 @@ inline void _DP_DeepSpinCompute<double>(DP_DeepSpin* dp,
                         virial, atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinCompute2(dp, nframes, natom, coord, spin, atype, cell, fparam,
-                        uparam, aparam, energy, force, force_mag, virial,
+                        aparam, uparam, energy, force, force_mag, virial,
                         atomic_energy, atomic_virial);
   }
 }
@@ -192,7 +192,7 @@ inline void _DP_DeepSpinCompute<float>(DP_DeepSpin* dp,
                          virial, atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinComputef2(dp, nframes, natom, coord, spin, atype, cell, fparam,
-                         uparam, aparam, energy, force, force_mag, virial,
+                         aparam, uparam, energy, force, force_mag, virial,
                          atomic_energy, atomic_virial);
   }
 }
@@ -243,7 +243,7 @@ inline void _DP_DeepPotComputeNList<double>(DP_DeepPot* dp,
                             atomic_virial);
   } else {
     DP_DeepPotComputeNList2(dp, nframes, natom, coord, atype, cell, nghost,
-                            nlist, ago, fparam, uparam, aparam, energy, force,
+                            nlist, ago, fparam, aparam, uparam, energy, force,
                             virial, atomic_energy, atomic_virial);
   }
 }
@@ -274,7 +274,7 @@ inline void _DP_DeepPotComputeNList<float>(DP_DeepPot* dp,
                              atomic_virial);
   } else {
     DP_DeepPotComputeNListf2(dp, nframes, natom, coord, atype, cell, nghost,
-                             nlist, ago, fparam, uparam, aparam, energy, force,
+                             nlist, ago, fparam, aparam, uparam, energy, force,
                              virial, atomic_energy, atomic_virial);
   }
 }
@@ -330,7 +330,7 @@ inline void _DP_DeepSpinComputeNList<double>(DP_DeepSpin* dp,
                              atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinComputeNList2(dp, nframes, natom, coord, spin, atype, cell,
-                             nghost, nlist, ago, fparam, uparam, aparam, energy,
+                             nghost, nlist, ago, fparam, aparam, uparam, energy,
                              force, force_mag, virial, atomic_energy,
                              atomic_virial);
   }
@@ -364,7 +364,7 @@ inline void _DP_DeepSpinComputeNList<float>(DP_DeepSpin* dp,
                               atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinComputeNListf2(dp, nframes, natom, coord, spin, atype, cell,
-                              nghost, nlist, ago, fparam, uparam, aparam,
+                              nghost, nlist, ago, fparam, aparam, uparam,
                               energy, force, force_mag, virial, atomic_energy,
                               atomic_virial);
   }
@@ -402,7 +402,7 @@ inline void _DP_DeepPotComputeMixedType<double>(DP_DeepPot* dp,
                                                 double* atomic_energy,
                                                 double* atomic_virial) {
   DP_DeepPotComputeMixedType(dp, nframes, natom, coord, atype, cell, fparam,
-                             uparam, aparam, energy, force, virial,
+                             aparam, uparam, energy, force, virial,
                              atomic_energy, atomic_virial);
 }
 
@@ -422,7 +422,7 @@ inline void _DP_DeepPotComputeMixedType<float>(DP_DeepPot* dp,
                                                float* atomic_energy,
                                                float* atomic_virial) {
   DP_DeepPotComputeMixedTypef(dp, nframes, natom, coord, atype, cell, fparam,
-                              uparam, aparam, energy, force, virial,
+                              aparam, uparam, energy, force, virial,
                               atomic_energy, atomic_virial);
 }
 
@@ -463,7 +463,7 @@ inline void _DP_DeepPotModelDeviCompute<double>(DP_DeepPotModelDevi* dp,
                                 virial, atomic_energy, atomic_virial);
   } else {
     DP_DeepPotModelDeviCompute2(dp, 1, natom, coord, atype, cell, fparam,
-                                uparam, aparam, energy, force, virial,
+                                aparam, uparam, energy, force, virial,
                                 atomic_energy, atomic_virial);
   }
 }
@@ -489,7 +489,7 @@ inline void _DP_DeepPotModelDeviCompute<float>(DP_DeepPotModelDevi* dp,
                                  virial, atomic_energy, atomic_virial);
   } else {
     DP_DeepPotModelDeviComputef2(dp, 1, natom, coord, atype, cell, fparam,
-                                 uparam, aparam, energy, force, virial,
+                                 aparam, uparam, energy, force, virial,
                                  atomic_energy, atomic_virial);
   }
 }
@@ -533,7 +533,7 @@ inline void _DP_DeepSpinModelDeviCompute<double>(DP_DeepSpinModelDevi* dp,
   // charge/spin embedding still work against an older libdeepmd_c.
   if (charge_spin) {
     DP_DeepSpinModelDeviCompute3(dp, 1, natom, coord, spin, atype, cell, fparam,
-                                 uparam, aparam, charge_spin, energy, force,
+                                 aparam, uparam, charge_spin, energy, force,
                                  force_mag, virial, atomic_energy,
                                  atomic_virial);
   } else {
@@ -562,12 +562,12 @@ inline void _DP_DeepSpinModelDeviCompute<float>(DP_DeepSpinModelDevi* dp,
                                                 float* atomic_virial) {
   if (charge_spin) {
     DP_DeepSpinModelDeviComputef3(dp, 1, natom, coord, spin, atype, cell,
-                                  fparam, uparam, aparam, charge_spin, energy,
+                                  fparam, aparam, uparam, charge_spin, energy,
                                   force, force_mag, virial, atomic_energy,
                                   atomic_virial);
   } else {
     DP_DeepSpinModelDeviComputef2(
-        dp, 1, natom, coord, spin, atype, cell, fparam, uparam, aparam, energy,
+        dp, 1, natom, coord, spin, atype, cell, fparam, aparam, uparam, energy,
         force, force_mag, virial, atomic_energy, atomic_virial);
   }
 }
@@ -616,8 +616,8 @@ inline void _DP_DeepPotModelDeviComputeNList<double>(DP_DeepPotModelDevi* dp,
                                      atomic_energy, atomic_virial);
   } else {
     DP_DeepPotModelDeviComputeNList2(
-        dp, 1, natom, coord, atype, cell, nghost, nlist, ago, fparam, uparam,
-        aparam, energy, force, virial, atomic_energy, atomic_virial);
+        dp, 1, natom, coord, atype, cell, nghost, nlist, ago, fparam, aparam,
+        uparam, energy, force, virial, atomic_energy, atomic_virial);
   }
 }
 
@@ -646,8 +646,8 @@ inline void _DP_DeepPotModelDeviComputeNList<float>(DP_DeepPotModelDevi* dp,
                                       atomic_energy, atomic_virial);
   } else {
     DP_DeepPotModelDeviComputeNListf2(
-        dp, 1, natom, coord, atype, cell, nghost, nlist, ago, fparam, uparam,
-        aparam, energy, force, virial, atomic_energy, atomic_virial);
+        dp, 1, natom, coord, atype, cell, nghost, nlist, ago, fparam, aparam,
+        uparam, energy, force, virial, atomic_energy, atomic_virial);
   }
 }
 
@@ -694,7 +694,7 @@ inline void _DP_DeepSpinModelDeviComputeNList<double>(DP_DeepSpinModelDevi* dp,
   if (charge_spin) {
     DP_DeepSpinModelDeviComputeNList3(
         dp, 1, natom, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-        uparam, aparam, charge_spin, energy, force, force_mag, virial,
+        aparam, uparam, charge_spin, energy, force, force_mag, virial,
         atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinModelDeviComputeNList2(dp, 1, natom, coord, spin, atype, cell,
@@ -726,7 +726,7 @@ inline void _DP_DeepSpinModelDeviComputeNList<float>(DP_DeepSpinModelDevi* dp,
   if (charge_spin) {
     DP_DeepSpinModelDeviComputeNListf3(
         dp, 1, natom, coord, spin, atype, cell, nghost, nlist, ago, fparam,
-        uparam, aparam, charge_spin, energy, force, force_mag, virial,
+        aparam, uparam, charge_spin, energy, force, force_mag, virial,
         atomic_energy, atomic_virial);
   } else {
     DP_DeepSpinModelDeviComputeNListf2(dp, 1, natom, coord, spin, atype, cell,
