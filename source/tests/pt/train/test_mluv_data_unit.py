@@ -162,23 +162,25 @@ def test_atom_named_u_statistics(tmp_path: Path) -> None:
     assert ("O", 2, 1) not in u_stat
 
 
-def test_channel_wide_u_terms_are_currently_dropped(tmp_path: Path) -> None:
-    """KNOWN DEFECT of the start-up scan, pinned as it behaves today.
-
-    A term without an atom index applies to every atom of its channel and
-    should be weighted by the number of atoms of that element.  The weight
-    lookup passes the *full channel code* where the 1-based element index is
-    expected (``el_of_idx.get(int(code))`` instead of
-    ``el_of_idx.get(int(code) // 100)`` in ``_scan_term_tables``), so every
-    channel-wide term gets weight 0: its statistics stay empty and the
-    fitting keeps the default u_avg/u_std.  Atom-named terms are unaffected
-    (see ``test_atom_named_u_statistics``).  Fix the lookup to ``code // 100``
-    and update this test to assert the weighted mean.
+def test_channel_wide_u_terms_weighted_by_element_count(tmp_path: Path) -> None:
+    """A term without an atom index applies to every atom of its channel:
+    it enters the U statistics weighted by the number of atoms of that
+    element (the element index of a channel code is ``code // 100``).
     """
     system = _write_system(tmp_path / "sys", _rows_standard(TYPE_MAP))
     _nmax, _channels, u_stat, _v_stat, _n_beyond = _scan([_load(system)])
-    assert u_stat[("Ni", 3, 2)] == [0.0, 0.0, 0.0]
-    assert u_stat[("O", 2, 1)] == [0.0, 0.0, 0.0]
+    # Ni-3d terms of value 5.0 on 2 Ni atoms per frame; O-2p terms of value
+    # 4.0 on 2 O atoms per frame; 3 frames each
+    assert u_stat[("Ni", 3, 2)] == [
+        pytest.approx(5.0 * 2 * NFRAMES),
+        pytest.approx(25.0 * 2 * NFRAMES),
+        pytest.approx(2 * NFRAMES),
+    ]
+    assert u_stat[("O", 2, 1)] == [
+        pytest.approx(4.0 * 2 * NFRAMES),
+        pytest.approx(16.0 * 2 * NFRAMES),
+        pytest.approx(2 * NFRAMES),
+    ]
 
 
 def test_v_statistics_and_pair_layout(tmp_path: Path) -> None:
@@ -243,10 +245,11 @@ def test_setup_sets_channels_rcut_nv_and_v_statistics(tmp_path: Path) -> None:
     # v_avg indexed min * nc + max; v_std floored at a third of the mean
     assert fit.kwargs["v_avg"] == pytest.approx([-0.3, 0.25, 0.0, 0.0])
     assert fit.kwargs["v_std"] == pytest.approx([0.1, 0.25 / 3, 1.0, 1.0])
-    # the U statistics degenerate to the defaults today; see
-    # test_channel_wide_u_terms_are_currently_dropped
-    assert fit.kwargs["u_avg"] == pytest.approx([0.0, 0.0])
-    assert fit.kwargs["u_std"] == pytest.approx([1.0, 1.0])
+    # u_avg/u_std of the channels from the channel-wide terms; the toy terms
+    # are constant, so the deviation is the 1e-2 floor (see
+    # test_channel_wide_u_terms_weighted_by_element_count)
+    assert fit.kwargs["u_avg"] == pytest.approx([5.0, 4.0])
+    assert fit.kwargs["u_std"] == pytest.approx([1e-2, 1e-2])
 
 
 def test_setup_uses_get_rcut_when_no_attribute(tmp_path: Path) -> None:

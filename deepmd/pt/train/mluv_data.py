@@ -164,7 +164,11 @@ def _scan_term_tables(
                     1.0,
                     np.array(
                         [
-                            float(natoms_el[el_of_idx.get(int(code), "")])
+                            # a channel-wide term applies to every atom of
+                            # its channel: weight it by the number of atoms
+                            # of the element the code names (code // 100 is
+                            # the 1-based element index of the channel code)
+                            float(natoms_el[el_of_idx.get(int(code) // 100, "")])
                             for code in u_codes
                         ]
                     ),
