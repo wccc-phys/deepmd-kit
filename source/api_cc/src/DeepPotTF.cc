@@ -615,7 +615,11 @@ void DeepPotTF::compute(ENERGYVTYPE& dener,
 
   std::vector<VALUETYPE> uparam;
   if (duparam > 0) {
-    if (this->uparam_.size() > 0) {
+    // The caller's rows win; the value installed with set_uparam is the
+    // fallback (mirrors DeepSpinTF::compute).
+    if (uparam_.size() > 0) {
+      tile_fparam_aparam(uparam, nframes, duparam, uparam_);
+    } else if (this->uparam_.size() > 0) {
       std::vector<VALUETYPE> uparam_v(this->uparam_.begin(),
                                       this->uparam_.end());
       tile_fparam_aparam(uparam, nframes, duparam, uparam_v);
@@ -737,7 +741,11 @@ void DeepPotTF::compute(ENERGYVTYPE& dener,
 
   std::vector<VALUETYPE> uparam;
   if (duparam > 0) {
-    if (this->uparam_.size() > 0) {
+    // The caller's rows win; the value installed with set_uparam is the
+    // fallback (mirrors DeepSpinTF::compute).
+    if (uparam_.size() > 0) {
+      tile_fparam_aparam(uparam, nframes, duparam, uparam_);
+    } else if (this->uparam_.size() > 0) {
       std::vector<VALUETYPE> uparam_v(this->uparam_.begin(),
                                       this->uparam_.end());
       tile_fparam_aparam(uparam, nframes, duparam, uparam_v);
@@ -898,7 +906,11 @@ void DeepPotTF::compute_mixed_type(ENERGYVTYPE& dener,
 
   std::vector<VALUETYPE> uparam;
   if (duparam > 0) {
-    if (this->uparam_.size() > 0) {
+    // The caller's rows win; the value installed with set_uparam is the
+    // fallback (mirrors DeepSpinTF::compute).
+    if (uparam_.size() > 0) {
+      tile_fparam_aparam(uparam, nframes, duparam, uparam_);
+    } else if (this->uparam_.size() > 0) {
       std::vector<VALUETYPE> uparam_v(this->uparam_.begin(),
                                       this->uparam_.end());
       tile_fparam_aparam(uparam, nframes, duparam, uparam_v);

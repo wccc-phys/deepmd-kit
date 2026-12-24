@@ -265,18 +265,26 @@ void DeepPotPT::compute(ENERGYVTYPE& ener,
             .to(device);
   }
   c10::optional<torch::Tensor> uparam_tensor;
-  if (!uparam_.empty()) {
+  // The caller's rows win; the value installed with set_uparam is the
+  // fallback (mirrors DeepPotPTExpt::compute).
+  std::vector<double> uparam_rows;
+  if (!uparam.empty()) {
+    uparam_rows.assign(uparam.begin(), uparam.end());
+  } else {
+    uparam_rows = uparam_;
+  }
+  if (!uparam_rows.empty()) {
     if (uparam_mode_ == "atomic") {
       std::int64_t atomic_nloc = lmp_list.inum;
       std::int64_t atomic_udim =
-          static_cast<std::int64_t>(uparam_.size()) / atomic_nloc;
-      uparam_tensor = torch::from_blob(const_cast<double*>(uparam_.data()),
+          static_cast<std::int64_t>(uparam_rows.size()) / atomic_nloc;
+      uparam_tensor = torch::from_blob(uparam_rows.data(),
                                        {1, atomic_nloc, atomic_udim}, options)
                           .to(device);
     } else {
       uparam_tensor =
-          torch::from_blob(const_cast<double*>(uparam_.data()),
-                           {1, static_cast<std::int64_t>(uparam_.size())},
+          torch::from_blob(uparam_rows.data(),
+                           {1, static_cast<std::int64_t>(uparam_rows.size())},
                            torch::TensorOptions().dtype(torch::kFloat64))
               .to(options.dtype())
               .to(device);
@@ -495,19 +503,28 @@ void DeepPotPT::compute(ENERGYVTYPE& ener,
   }
   inputs.push_back(fparam_tensor);
   c10::optional<torch::Tensor> uparam_tensor;
-  if (!uparam_.empty()) {
+  // The caller's rows win; the value installed with set_uparam is the
+  // fallback (mirrors DeepPotPTExpt::compute).
+  std::vector<double> uparam_rows;
+  if (!uparam.empty()) {
+    uparam_rows.assign(uparam.begin(), uparam.end());
+  } else {
+    uparam_rows = uparam_;
+  }
+  if (!uparam_rows.empty()) {
     if (uparam_mode_ == "atomic") {
       std::int64_t atomic_nloc = natoms;
       std::int64_t atomic_udim =
-          static_cast<std::int64_t>(uparam_.size()) / atomic_nloc;
-      uparam_tensor = torch::from_blob(const_cast<double*>(uparam_.data()),
+          static_cast<std::int64_t>(uparam_rows.size()) / atomic_nloc;
+      uparam_tensor = torch::from_blob(uparam_rows.data(),
                                        {1, atomic_nloc, atomic_udim}, options)
                           .to(device);
     } else {
       uparam_tensor =
-          torch::from_blob(const_cast<double*>(uparam_.data()),
-                           {1, static_cast<std::int64_t>(uparam_.size())},
-                           options)
+          torch::from_blob(uparam_rows.data(),
+                           {1, static_cast<std::int64_t>(uparam_rows.size())},
+                           torch::TensorOptions().dtype(torch::kFloat64))
+              .to(options.dtype())
               .to(device);
     }
   }
