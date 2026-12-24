@@ -41,6 +41,7 @@ from deepmd.infer.deep_eval import DeepEval as DeepEvalWrapper
 from deepmd.infer.deep_eval import (
     DeepEvalBackend,
     _standardize_fparam_aparam,
+    _standardize_uparam,
 )
 from deepmd.infer.deep_polar import (
     DeepPolar,
@@ -143,6 +144,10 @@ class DeepEval(DeepEvalBackend):
     def has_default_uparam(self) -> bool:
         """Check if the model has default DFT+U parameters."""
         return self.dp.has_default_uparam()
+
+    def get_uparam_mode(self) -> str:
+        """Get the mode of DFT+U parameters ("frame" or "atomic")."""
+        return self.dp.get_uparam_mode()
 
     @property
     def model_type(self) -> type["DeepEvalWrapper"]:
@@ -264,14 +269,23 @@ class DeepEval(DeepEvalBackend):
             self.get_dim_aparam(),
             copy_shared=False,
         )
+        # Normalize the documented uparam shorthand to a frame-major array
+        # before automatic batching, like the fparam/aparam above and like
+        # the pt backend does in _standard_input.
+        uparam = _standardize_uparam(
+            uparam,
+            numb_test,
+            natoms,
+            self.get_dim_uparam(),
+            self.get_uparam_mode(),
+            copy_shared=False,
+        )
         # The public evaluator accepts a superset of backend/model inputs (for
         # example ``efield`` is TensorFlow-only). Forward only the dpmodel
         # inputs understood here instead of leaking unrelated ``None`` values
         # into concrete model ``call`` signatures.
         model_kwargs = {}
         charge_spin = kwargs.get("charge_spin")
-        if uparam is not None:
-            model_kwargs["uparam"] = uparam
         if charge_spin is not None:
             model_kwargs["charge_spin"] = charge_spin
         if self.get_has_spin():
@@ -296,6 +310,7 @@ class DeepEval(DeepEvalBackend):
             cells,
             atom_types,
             fparam,
+            uparam,
             aparam,
             request_defs,
             **model_kwargs,
@@ -402,8 +417,8 @@ class DeepEval(DeepEvalBackend):
         cells: Array | None,
         atom_types: Array,
         fparam: Array | None,
-        aparam: Array | None,
         uparam: Array | None,
+        aparam: Array | None,
         request_defs: list[OutputVariableDef],
         **model_kwargs: Any,
     ) -> dict[str, Array]:
@@ -431,7 +446,10 @@ class DeepEval(DeepEvalBackend):
         else:
             aparam_input = None
         if uparam is not None:
-            uparam_input = uparam.reshape(nframes, self.get_dim_uparam())
+            if self.get_uparam_mode() == "atomic":
+                uparam_input = uparam.reshape(nframes, natoms, self.get_dim_uparam())
+            else:
+                uparam_input = uparam.reshape(nframes, self.get_dim_uparam())
         else:
             uparam_input = None
 
