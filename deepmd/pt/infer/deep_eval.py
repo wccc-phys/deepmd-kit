@@ -483,11 +483,19 @@ class DeepEval(DeepEvalBackend):
 
     def get_dim_uparam(self) -> int:
         """Get the number (dimension) of DFT+U parameters of this DP."""
-        return self.dp.model["Default"].get_dim_uparam()
+        try:
+            return self.dp.model["Default"].get_dim_uparam()
+        except AttributeError:
+            # A scripted module of a model without DFT+U support carries no
+            # uparam accessors; treat it as no uparam input.
+            return 0
 
     def get_uparam_mode(self) -> str:
         """Get the mode of DFT+U parameters ('frame', 'atomic', or 'orbital')."""
-        return self.dp.model["Default"].get_uparam_mode()
+        try:
+            return self.dp.model["Default"].get_uparam_mode()
+        except AttributeError:
+            return "frame"
 
     def get_dim_aparam(self) -> int:
         """Get the number (dimension) of atomic parameters of this DP."""

@@ -366,6 +366,7 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type:
             fparam: torch.Tensor | None = None,
             aparam: torch.Tensor | None = None,
             charge_spin: torch.Tensor | None = None,
+            uparam: torch.Tensor | None = None,
             spin: torch.Tensor | None = None,
         ) -> dict[str, torch.Tensor]:
             """Return atomic outputs through the standard atomic-model path."""
@@ -374,6 +375,7 @@ def make_model(T_AtomicModel: type[BaseAtomicModel]) -> type:
                 atype,
                 box,
                 fparam=fparam,
+                uparam=uparam,
                 aparam=aparam,
                 charge_spin=charge_spin,
                 spin=spin,

@@ -713,9 +713,10 @@ class TestSeZMModelCompile(unittest.TestCase):
         model.train()
         descriptor = model.atomic_model.descriptor
 
-        cc, bb, fp, ap, _ = model._input_type_cast(
+        cc, bb, fp, up, ap, _ = model._input_type_cast(
             coord, box=box, fparam=None, aparam=None
         )
+        del up
         del fp, ap
         if cc.ndim == 2:
             cc = cc.view(coord.shape[0], atype.shape[1], 3)

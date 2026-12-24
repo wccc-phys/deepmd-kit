@@ -68,6 +68,7 @@ class BaseModel(torch.nn.Module, make_base_model()):
         fparam: torch.Tensor | None = None,
         aparam: torch.Tensor | None = None,
         charge_spin: torch.Tensor | None = None,
+        uparam: torch.Tensor | None = None,
         spin: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         """

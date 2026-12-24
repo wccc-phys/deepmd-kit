@@ -129,6 +129,18 @@ def build_neighbor_graph_ase(
         atoms = Atoms(positions=positions, cell=cell, pbc=cell is not None)
         return neighbor_list("ijS", atoms, rcut)
 
+    # Rectangular callers may hand over a flat (nf, nloc * 3) coord (the
+    # pt_expt graph path does); search_real_atoms only accepts rectangular
+    # or packed layouts, so normalize first.
+    if (
+        n_node is None
+        and getattr(coord, "ndim", None) == 2
+        and getattr(atype, "ndim", None) == 2
+        and coord.shape[0] == atype.shape[0]
+        and coord.shape[-1] == atype.shape[1] * 3
+    ):
+        coord = coord.reshape(atype.shape[0], atype.shape[1], 3)
+
     i_all, j_all, S_all, nframe_all, counts = search_real_atoms(
         coord, atype, box, n_node, search
     )

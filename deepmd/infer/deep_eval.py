@@ -865,7 +865,8 @@ class DeepEval(ABC):
 
     def get_uparam_mode(self) -> str:
         """Get the mode of DFT+U parameters ('frame', 'atomic', or 'orbital')."""
-        return self.deep_eval.get_uparam_mode()
+        inner_mode = getattr(self.deep_eval, "get_uparam_mode", None)
+        return inner_mode() if inner_mode is not None else "frame"
 
     def has_default_fparam(self) -> bool:
         """Check if the model has default frame parameters."""
