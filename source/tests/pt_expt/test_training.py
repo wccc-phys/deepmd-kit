@@ -40,10 +40,14 @@ from deepmd.pt.optimizer import (
 from deepmd.pt_expt.entrypoints.main import (
     get_trainer,
 )
+from deepmd.pt_expt.infer.deep_eval import DeepEval as PtExptDeepEval
 from deepmd.pt_expt.model import (
     get_model,
 )
 from deepmd.pt_expt.train import training as training_module
+from deepmd.pt_expt.train.wrapper import (
+    ModelWrapper,
+)
 from deepmd.utils.argcheck import (
     normalize,
 )
@@ -79,6 +83,36 @@ EXAMPLE_DIR = os.path.join(
 # traced with the default (False) and per-atom virial is not emitted.
 _COMPILE_PRED_KEYS = ("atom_energy", "energy", "force", "virial")
 _COMPILE_TOL = {"atol": 1e-10, "rtol": 1e-10}
+
+
+@REQUIRES_SUPPORTED_COMPILE
+def test_finalize_compiled_lower_indexing_and_tiling(monkeypatch) -> None:
+    from torch._inductor.codegen.simd import (
+        SIMDScheduling,
+    )
+
+    # Start from a permissive scheduler even if another test compiled earlier.
+    monkeypatch.setattr(SIMDScheduling, "_dp_force_int64_patched", False, raising=False)
+    monkeypatch.setattr(
+        SIMDScheduling, "can_use_32bit_indexing", staticmethod(lambda *args: True)
+    )
+
+    called = False
+
+    def capture(module, *, options, **kwargs):
+        nonlocal called
+        called = True
+        assert not SIMDScheduling.can_use_32bit_indexing(1, [])
+        assert options["triton.max_tiles"] == 1
+        return module
+
+    monkeypatch.setattr(torch, "compile", capture)
+    graph = torch.fx.Graph()
+    graph.output(graph.placeholder("value"))
+    training_module._finalize_compiled_lower(
+        torch.fx.GraphModule(torch.nn.Module(), graph), compile_opts=None
+    )
+    assert called
 
 
 def test_finalize_compiled_lower_relaxes_views(monkeypatch) -> None:
@@ -331,6 +365,78 @@ def _make_config(data_dir: str, numb_steps: int = 5) -> dict:
         },
     }
     return config
+
+
+@pytest.mark.parametrize("resume_kind", ["init_model", "restart_model"])
+def test_legacy_property_resume_preserves_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resume_kind: str
+) -> None:
+    """Real experimental init/restart and save/reload retain effective metadata."""
+    from deepmd.dpmodel.output_def import (
+        ModelOutputDef,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    config = _make_config(os.path.join(EXAMPLE_DIR, "data"))
+    config["model"]["fitting_net"] = {
+        "type": "property",
+        "property_name": "property",
+        "task_dim": 1,
+        "intensive": True,
+        "neuron": [4],
+        "seed": 1,
+        "distinguish_types": True,
+    }
+    config["loss"] = {"type": "property"}
+    config = normalize(update_deepmd_input(config, warning=False))
+
+    # The checkpoint passed to the trainer retains its original legacy metadata.
+    legacy_params = copy.deepcopy(config["model"])
+    legacy_params["fitting_net"]["distinguish_types"] = False
+    source = ModelWrapper(
+        get_model(copy.deepcopy(legacy_params)), model_params=legacy_params
+    )
+    saved_train_infos = {
+        "lr": 0.001,
+        "step": 3,
+        "full_validation_metric": "e:mae",
+        "full_validation_topk_records": [{"metric": 0.25, "step": 2}],
+    }
+    source.train_infos = copy.deepcopy(saved_train_infos)
+    legacy_state = source.state_dict()
+    legacy_state["_extra_state"]["model_params"]["fitting_net"].pop("distinguish_types")
+    legacy_path = tmp_path / "legacy.pt"
+    torch.save({"model": legacy_state, "optimizer": None}, legacy_path)
+
+    trainer = get_trainer(config, **{resume_kind: str(legacy_path)})
+    expected_train_infos = (
+        saved_train_infos if resume_kind == "restart_model" else {"lr": 0, "step": 0}
+    )
+    assert trainer.start_step == expected_train_infos["step"]
+    assert trainer._unwrapped.train_infos == expected_train_infos
+    assert trainer.model.atomic_model.fitting_net.get_distinguish_types() is True
+    assert trainer._unwrapped.model_params["fitting_net"]["distinguish_types"] is True
+
+    trainer.save_checkpoint(trainer.start_step)
+    checkpoint_path = tmp_path / "model.ckpt.pt"
+    saved = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    extra_state = saved["model"]["_extra_state"]
+    assert extra_state["model_params"]["fitting_net"]["distinguish_types"] is True
+    assert extra_state["train_infos"] == expected_train_infos
+
+    # Use the inference loader, which reconstructs the model from saved metadata.
+    loaded = PtExptDeepEval(
+        str(checkpoint_path),
+        ModelOutputDef(trainer.model.atomic_output_def()),
+        auto_batch_size=False,
+    )
+    assert loaded._dpmodel.atomic_model.fitting_net.get_distinguish_types() is True
+    torch.testing.assert_close(loaded._dpmodel.state_dict(), trainer.model.state_dict())
+    original = torch.load(legacy_path, map_location="cpu", weights_only=True)
+    assert (
+        "distinguish_types"
+        not in original["model"]["_extra_state"]["model_params"]["fitting_net"]
+    )
 
 
 def test_pt_expt_energy_cache_round_trip_uses_fitting_outputs_only(
@@ -648,6 +754,20 @@ class TestTraining(unittest.TestCase):
         self.assertIsNone(trainer.full_validator)
         self.assertIsNone(trainer.ema_full_validator)
 
+    def _train_with_npy_force_norm(self, compiled: bool) -> None:
+        config = _make_config(self.data_dir, numb_steps=1)
+        config["model"]["descriptor"] = copy.deepcopy(_DESCRIPTOR_DPA1_NO_ATTN)
+        config["loss"].update(loss_func="mae", f_use_norm=True)
+        config["training"]["enable_compile"] = compiled
+        self._run_training(normalize(update_deepmd_input(config, warning=False)))
+
+    def test_graph_training_with_npy_force_norm(self) -> None:
+        self._train_with_npy_force_norm(False)
+
+    @REQUIRES_SUPPORTED_COMPILE
+    def test_compiled_graph_training_with_npy_force_norm(self) -> None:
+        self._train_with_npy_force_norm(True)
+
     def test_training_loop_dpa4(self) -> None:
         """Run a few DPA4/SeZM training steps (model type "dpa4" dispatch)."""
         config = _make_config(self.data_dir, numb_steps=5)
@@ -655,6 +775,27 @@ class TestTraining(unittest.TestCase):
         config = update_deepmd_input(config, warning=False)
         config = normalize(config)
         self.assertEqual(config["model"]["type"], "dpa4")
+        self._run_training(config)
+
+    def test_training_loop_dpa4_long_range(self) -> None:
+        """Train DPA4/SeZM with a periodic latent-charge long-range module.
+
+        The module is registered in the DPA4 input schema and evaluated on the
+        graph lower the model already trains through, so its energy takes part
+        in the loss without a separate training route.
+        """
+        config = _make_config(self.data_dir, numb_steps=5)
+        config["model"] = copy.deepcopy(_MODEL_DPA4)
+        config["model"]["long_range"] = {
+            "type": "latent_charge",
+            "channels": 1,
+            "periodic": True,
+            "charge_net": {"neuron": [8, 8], "seed": 1},
+            "kernel": {"type": "les", "alpha": 0.8},
+            "charge_constraint": {"source": "neutral"},
+        }
+        config = update_deepmd_input(config, warning=False)
+        config = normalize(config)
         self._run_training(config)
 
     @REQUIRES_SUPPORTED_COMPILE
@@ -2012,12 +2153,15 @@ class TestCompiledVaryingNatoms(unittest.TestCase):
         self,
         enable_compile: bool,
         descriptor: dict | None = None,
+        neighbor_graph_method: str | None = None,
     ) -> dict:
         """Config with two systems of different natoms and auto batch size.
 
         ``descriptor`` overrides the default se_e2_a descriptor when given.
         """
         config = _make_config(self.data_dir)
+        if neighbor_graph_method is not None:
+            config["training"]["neighbor_graph_method"] = neighbor_graph_method
         config["training"]["training_data"]["systems"].append(self.small_data_dir)
         config["training"]["training_data"]["batch_size"] = "auto"
         # enable virial in loss so the model returns it (virial.npy exists in
@@ -2032,7 +2176,12 @@ class TestCompiledVaryingNatoms(unittest.TestCase):
         config = normalize(config)
         return config
 
-    def _check_varying_natoms(self, descriptor: dict | None = None) -> None:
+    def _check_varying_natoms(
+        self,
+        descriptor: dict | None = None,
+        *,
+        neighbor_graph_method: str | None = None,
+    ) -> None:
         """Per-step compiled-vs-uncompiled comparison for the given descriptor.
 
         The loss config has ``start_pref_f=1000`` and ``start_pref_v=1.0``,
@@ -2066,8 +2215,12 @@ class TestCompiledVaryingNatoms(unittest.TestCase):
             old_cwd = os.getcwd()
             os.chdir(tmpdir)
             try:
-                trainer_uc = get_trainer(self._make_varying_config(False, descriptor))
-                trainer_c = get_trainer(self._make_varying_config(True, descriptor))
+                trainer_uc = get_trainer(
+                    self._make_varying_config(False, descriptor, neighbor_graph_method)
+                )
+                trainer_c = get_trainer(
+                    self._make_varying_config(True, descriptor, neighbor_graph_method)
+                )
                 compiled_model = trainer_c.wrapper.model["Default"]
                 self.assertIsInstance(compiled_model, _CompiledModel)
                 self.assertEqual(compiled_model._compiled_lower_by_mode, {})
@@ -2159,7 +2312,9 @@ class TestCompiledVaryingNatoms(unittest.TestCase):
         CPUs (parallel reduction order diverges from eager above the
         1e-10 tolerance).  ``_compile_model`` warns the user instead.
         """
-        self._check_varying_natoms(_DESCRIPTOR_DPA1_NO_ATTN)
+        self._check_varying_natoms(
+            _DESCRIPTOR_DPA1_NO_ATTN, neighbor_graph_method="dense"
+        )
 
     def test_compile_warns_dpa1_with_attention(self) -> None:
         """DPA1 (attn_layer>0) under compile must emit a warning.

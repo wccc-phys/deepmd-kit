@@ -31,6 +31,7 @@ from unittest import (
 import lmdb
 import msgpack
 import numpy as np
+import pytest
 
 from deepmd.dpmodel.utils import lmdb_data as lmdb_data_module
 from deepmd.dpmodel.utils.dist_check import (
@@ -55,6 +56,7 @@ from deepmd.dpmodel.utils.lmdb_data import (
     decode_lmdb_frame,
     is_lmdb,
     make_neighbor_stat_data,
+    merge_lmdb,
     system_block_lookup,
 )
 from deepmd.utils import random as dp_random
@@ -1025,6 +1027,178 @@ class TestLmdbDataReader(unittest.TestCase):
             [indices.tolist() for indices in second_groups],
         )
 
+    def test_stored_availability_projects_active_labels_without_probing(self):
+        path = _create_lmdb(f"{self._tmpdir.name}/indexed.lmdb", nframes=4, natoms=6)
+        with lmdb.open(path) as env, env.begin(write=True) as txn:
+            meta = msgpack.unpackb(txn.get(b"__metadata__"), raw=False)
+            meta["label_availability"] = {
+                "version": 1,
+                "signatures": [["energy", "force"], ["energy"], ["force"]],
+                "frame_ids": bytes([0, 1, 2, 0]),
+            }
+            txn.put(b"__metadata__", msgpack.packb(meta, use_bin_type=True))
+            for index, field in [(1, "forces"), (2, "energies")]:
+                key = format(index, "012d").encode()
+                frame = msgpack.unpackb(txn.get(key), raw=False)
+                frame.pop(field, None)
+                txn.put(key, msgpack.packb(frame, use_bin_type=True))
+        for cls in [LmdbDataReader, LmdbTestData]:
+            reader = cls(path, type_map=self._type_map)
+            reader.add_data_requirement(
+                [DataRequirementItem("force", 3, atomic=True, must=False)]
+            )
+            with mock.patch.object(
+                lmdb_data_module,
+                "_probe_uniform_availability",
+                side_effect=AssertionError,
+            ):
+                groups = reader.availability_groups(np.arange(4))
+            self.assertEqual(sorted(sorted(g) for g in groups), [[0, 2, 3], [1]])
+            if isinstance(reader, LmdbDataReader):
+                reader.close()
+
+    def test_stored_signature_encoding(self):
+        parse = lmdb_data_module._StoredAvailability.from_metadata
+        base = {
+            "version": 1,
+            "signatures": [["energy"], ["force"]],
+            "frame_ids": bytes([0, 1]),
+        }
+        for patch in (
+            {"version": True},
+            {"version": 1.0},
+            {"version": 2},
+            {"frame_ids": [0, 1]},
+            {"frame_ids": b""},
+            {"frame_ids": b"abc"},
+            *(
+                {"signatures": rows}
+                for rows in (
+                    [["forces"]],
+                    [[""]],
+                    [["find_force"]],
+                    [["force", "force"]],
+                    [["force", "energy"], ["energy", "force"]],
+                )
+            ),
+        ):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                parse({"label_availability": {**base, **patch}}, 2)
+        for rows, raw in [([], b""), ([[], ["energy"]], b"")]:
+            empty = parse(
+                {"label_availability": {**base, "signatures": rows, "frame_ids": raw}},
+                0,
+            )
+            self.assertEqual(
+                empty.groups([], np.array([], dtype=int), np.array([], dtype=int)), []
+            )
+        for index in ({"version": 1, "signatures": [["energy"]]}, base):
+            stored = parse({"label_availability": index}, 2)
+            keys = mock.MagicMock()
+            groups = stored.groups(["missing"], np.array([1, 0]), keys)
+            keys.__getitem__.assert_not_called()
+            np.testing.assert_array_equal(groups[0], [1, 0])
+
+    def _merge_source(self, name, *, reverse=False, legacy=False, invalid=False):
+        rows = [["energy"], ["force"]]
+        ids = [0, 1]
+        if reverse:
+            rows.reverse()
+            ids = [1, 0, 1]
+        path = _create_lmdb(f"{self._tmpdir.name}/{name}", nframes=len(ids))
+        with lmdb.open(path) as env, env.begin(write=True) as txn:
+            for j, index in enumerate(ids):
+                key = format(j, "012d").encode()
+                if reverse and j == 0:
+                    txn.delete(key)
+                    continue
+                frame = _make_frame()
+                del frame["forces" if rows[index] == ["energy"] else "energies"]
+                txn.put(key, msgpack.packb(frame, use_bin_type=True))
+            if not legacy:
+                meta = lmdb_data_module._read_metadata(txn)
+                meta["label_availability"] = {
+                    "version": 1,
+                    "signatures": rows,
+                    "frame_ids": b"" if invalid else bytes(ids),
+                }
+                txn.put(b"__metadata__", msgpack.packb(meta, use_bin_type=True))
+        return path
+
+    def test_bad_label_index_preserves_destination(self):
+        src = self._merge_source("bad", invalid=True)
+        dst = _create_lmdb(f"{self._tmpdir.name}/destination", nframes=3)
+        with self.assertRaisesRegex(ValueError, "frame_ids"):
+            lmdb_data_module.merge_lmdb([src], dst)
+        self.assertEqual(lmdb_data_module._read_metadata_of(dst)["nframes"], 3)
+
+    def test_merge_label_availability(self):
+        for legacy in (True, False):
+            paths = [
+                self._merge_source(f"source-{legacy}"),
+                self._merge_source(f"reverse-{legacy}", reverse=True, legacy=legacy),
+            ]
+            dst = lmdb_data_module.merge_lmdb(
+                paths, f"{self._tmpdir.name}/merge-{legacy}"
+            )
+            self.assertEqual(
+                "label_availability" in lmdb_data_module._read_metadata_of(dst),
+                not legacy,
+            )
+            reader = LmdbDataReader(dst, self._type_map)
+            try:
+                reader.add_data_requirement(
+                    [DataRequirementItem("force", 3, atomic=True, must=False)]
+                )
+                groups = reader.availability_groups(np.arange(4))
+                self.assertEqual(sorted(sorted(g) for g in groups), [[0, 3], [1, 2]])
+                for group in groups:
+                    self.assertEqual(
+                        len({float(reader[i]["find_force"]) for i in group}), 1
+                    )
+            finally:
+                reader.close()
+
+    def test_stored_index_uses_original_frame_positions(self):
+        path = _create_mixed_sid_nloc_lmdb(
+            f"{self._tmpdir.name}/filtered-index.lmdb", [(2, 6), (2, 12), (2, 6)]
+        )
+        ids = bytes([0, 1, 0, 0, 1, 0])
+        with lmdb.open(path) as env, env.begin(write=True) as txn:
+            meta = msgpack.unpackb(txn.get(b"__metadata__"), raw=False)
+            meta["label_availability"] = {
+                "version": 1,
+                "signatures": [[], ["force"]],
+                "frame_ids": ids,
+            }
+            txn.put(b"__metadata__", msgpack.packb(meta, use_bin_type=True))
+        req = [DataRequirementItem("force", 3, atomic=True, must=False)]
+        train = LmdbDataReader(path, self._type_map, batch_size="filter:10")
+        train.add_data_requirement(req)
+        groups = train.availability_groups(np.arange(4))
+        self.assertEqual(sorted(sorted(g) for g in groups), [[0, 3], [1, 2]])
+        train.close()
+        test = LmdbTestData(path, self._type_map, shuffle_test=True, max_frames=3)
+        test.add_data_requirement(req)
+        selected = np.concatenate(list(test.nloc_groups.values()))
+        self.assertEqual(len(selected), 5)
+        for indices in test.nloc_groups.values():
+            for group in test.availability_groups(indices):
+                self.assertEqual(len({ids[i] for i in group}), 1)
+
+    def test_invalid_stored_availability_id(self):
+        with self.assertRaisesRegex(ValueError, "frame_ids"):
+            lmdb_data_module._StoredAvailability.from_metadata(
+                {
+                    "label_availability": {
+                        "version": 1,
+                        "signatures": [[], ["force"]],
+                        "frame_ids": bytes([2]),
+                    }
+                },
+                1,
+            )
+
     def test_failed_exact_scan_restores_random_read_environment(self):
         """A failed sequential scan leaves the reader usable for training I/O."""
         path = _create_lmdb(
@@ -1119,6 +1293,61 @@ class TestLmdbDataReader(unittest.TestCase):
             opens.clear()
             LmdbTestData(self._lmdb_path, type_map=self._type_map)
             self.assertEqual(opens, [True, True])
+
+    def test_probe_uses_batch_precision(self):
+        from unittest.mock import (
+            patch,
+        )
+
+        path = _create_lmdb(f"{self._tmpdir.name}/precision", nframes=1)
+        with lmdb.open(path) as env, env.begin(write=True) as txn:
+            frame = _make_frame()
+            frame["cells"]["data"] = (np.eye(3) * 1.00000001e-8).tobytes()
+            txn.put(b"000000000000", msgpack.packb(frame, use_bin_type=True))
+        with patch.object(lmdb_data_module, "GLOBAL_NP_FLOAT_PRECISION", np.float32):
+            data = LmdbTestData(path, self._type_map, shuffle_test=False)
+            data.get_test()
+            self.assertFalse(data.pbc)
+        for dtype, periodic in [
+            (np.float64, True),
+            (np.float32, False),
+            (np.float64, True),
+        ]:
+            data.add("box", 9, dtype=dtype)
+            self.assertEqual(data.pbc, periodic)
+            self.assertEqual(data.get_test()["box"].dtype, dtype)
+
+    def test_mixed_periodicity_is_rejected(self):
+        for missing, zero in ((0, False), (1, False), (0, True), (1, True)):
+            path = _create_lmdb(f"{self._tmpdir.name}/mixed{missing}{zero}", nframes=2)
+            env = lmdb.open(path)
+            with env.begin(write=True) as txn:
+                frame = _make_frame()
+                if zero:
+                    frame["cells"]["data"] = bytes(len(frame["cells"]["data"]))
+                else:
+                    del frame["cells"]
+                txn.put(
+                    format(missing, "012d").encode(),
+                    msgpack.packb(frame, use_bin_type=True),
+                )
+            env.close()
+            groups = make_neighbor_stat_data(path, self._type_map).data_systems
+            self.assertEqual(
+                [group.pbc for group in groups], [missing != 0, missing != 1]
+            )
+            for group in groups:
+                batch = group._load_set(group.dirs[0])
+                self.assertEqual(len(batch["coord"]), 1)
+                self.assertEqual(batch["box"] is not None, group.pbc)
+            data = LmdbTestData(path, self._type_map, shuffle_test=False)
+            with self.assertRaisesRegex(ValueError, "periodic and nonperiodic"):
+                data.get_test()
+            with self.assertRaisesRegex(ValueError, "periodic and nonperiodic"):
+                list(data.iter_test(chunk_atoms=6))
+            for indices in ([1], [0, 1]):
+                with self.assertRaisesRegex(ValueError, "periodic and nonperiodic"):
+                    data.get_test_by_indices(indices)
 
     def test_frame_tables_are_arrays_not_python_lists(self):
         """The per-frame tables must not be Python lists.
@@ -2065,9 +2294,13 @@ class TestTypeMapRemapping(unittest.TestCase):
                     txn.put(b"000000000000", msgpack.packb(frame, use_bin_type=True))
                 test_data = LmdbTestData(path, type_map=["H", "O"], shuffle_test=False)
                 self.assertEqual(test_data.pbc, box_kind in ("cells", "box"))
-                np.testing.assert_array_equal(
-                    test_data.get_test_by_indices([1])["type"], [[1, -1, 0]]
-                )
+                if test_data.pbc:
+                    np.testing.assert_array_equal(
+                        test_data.get_test_by_indices([1])["type"], [[1, -1, 0]]
+                    )
+                else:
+                    with self.assertRaisesRegex(ValueError, "periodic and nonperiodic"):
+                        test_data.get_test_by_indices([1])
                 with self.assertRaisesRegex(ValueError, "frame 0.*He.*model type_map"):
                     test_data.get_test_by_indices([0])
 
@@ -3321,3 +3554,246 @@ class TestDerivedMinPairDist(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _link_directory(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314 or isinstance(exc, PermissionError):
+            pytest.skip(f"Directory symlink permission required: {exc}")
+        raise
+
+
+class TestMergeDestination:
+    @pytest.fixture
+    def lmdb_dir(self, tmp_path):
+        return _create_lmdb(str(tmp_path / "source"))
+
+    def test_merge_preserves_linked_destination(self, tmp_path, lmdb_dir):
+        target = tmp_path / "other"
+        _create_lmdb(str(target), nframes=2)
+        link = tmp_path / "linked"
+        _link_directory(link, target)
+        with pytest.raises(ValueError, match="link"):
+            merge_lmdb([lmdb_dir], str(link))
+        assert link.is_symlink()
+        assert LmdbDataReader(str(target), ["O", "H"]).nframes == 2
+
+    def test_reject_file_before_copy(self, tmp_path, lmdb_dir, monkeypatch):
+        dst = tmp_path / "output"
+        dst.write_bytes(b"keep")
+        monkeypatch.setattr(
+            "deepmd.dpmodel.utils.lmdb_data._copy_lmdb_source",
+            lambda *args, **kwargs: pytest.fail("unexpected source copy"),
+        )
+        with pytest.raises(ValueError, match="non-directory"):
+            merge_lmdb([lmdb_dir], str(dst))
+        assert dst.read_bytes() == b"keep"
+
+    @pytest.mark.parametrize("failure", ["map_full", "publish"])
+    def test_merge_retry_after_failure(self, tmp_path, monkeypatch, failure):
+        src = _create_lmdb(str(tmp_path / "source"), nframes=1, natoms=30000)
+        dst = _create_lmdb(str(tmp_path / "destination"), nframes=2)
+
+        def records():
+            with lmdb.open(dst, readonly=True) as env, env.begin() as txn:
+                return dict(txn.cursor())
+
+        original = records()
+        if failure == "map_full":
+            with pytest.raises(lmdb.MapFullError):
+                merge_lmdb([src], dst, map_size=32768)
+        else:
+            rename = Path.rename
+
+            def publish(path, target):
+                if path.name == "merged" and target == Path(dst):
+                    assert not target.exists()
+                    raise OSError("publish failed")
+                return rename(path, target)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(Path, "rename", publish)
+                with pytest.raises(OSError, match="publish failed"):
+                    merge_lmdb([src], dst, map_size=8 << 20)
+        assert records() == original
+        merge_lmdb([src], dst, map_size=8 << 20)
+        assert LmdbDataReader(dst, ["O", "H"]).nframes == 1
+
+    def test_lossy_frame_keys(self, tmp_path, lmdb_dir):
+        dst = str(tmp_path / "output")
+        with lmdb.open(dst) as env, env.begin(write=True) as txn:
+            txn.put(
+                b"__metadata__", msgpack.packb({"nframes": 12, "frame_idx_fmt": ".0e"})
+            )
+            for i in range(12):
+                txn.put(format(i, ".0e").encode(), msgpack.packb(_make_frame()))
+            txn.put(b"notes", b"keep")
+        with pytest.raises(ValueError, match="LMDB frame key"):
+            merge_lmdb([lmdb_dir], dst)
+        with lmdb.open(dst, readonly=True) as env, env.begin() as txn:
+            assert txn.get(b"notes") == b"keep"
+
+    @pytest.mark.parametrize("relation", ["same", "ancestor", "descendant", "symlink"])
+    def test_merge_rejects_overlapping_paths(self, tmp_path, relation):
+        src = tmp_path / "input.lmdb"
+        _create_lmdb(str(src), nframes=3, natoms=6)
+        alias = tmp_path / "alias"
+        if relation == "symlink":
+            _link_directory(alias, src)
+        dst = {
+            "same": src,
+            "ancestor": tmp_path,
+            "descendant": src / "out",
+            "symlink": alias,
+        }[relation]
+        with pytest.raises(ValueError, match="overlap"):
+            merge_lmdb([str(src)], str(dst))
+        assert LmdbDataReader(str(src), ["O", "H"]).nframes == 3
+
+    @pytest.mark.parametrize("chained", [False, True])
+    def test_merge_preserves_source_alias_inside_destination(self, tmp_path, chained):
+        src = tmp_path / "input.lmdb"
+        _create_lmdb(str(src), nframes=3, natoms=6)
+        dst = tmp_path / "output.lmdb"
+        dst.mkdir()
+        sentinel = dst / "sentinel"
+        sentinel.write_text("original")
+        alias = dst / "source-link"
+        _link_directory(alias, src)
+        source = alias
+        if chained:
+            source = tmp_path / "outer-link"
+            _link_directory(source, alias.relative_to(tmp_path))
+        with pytest.raises(ValueError, match="overlap"):
+            merge_lmdb([str(source)], str(dst))
+        assert alias.is_symlink()
+        assert sentinel.read_text() == "original"
+        assert LmdbDataReader(str(source), ["O", "H"]).nframes == 3
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX double-slash paths")
+    @pytest.mark.parametrize("kind", ["descendant", "link", "chain"])
+    def test_merge_preserves_double_slash_source(self, tmp_path, kind):
+        dst = tmp_path / "output"
+        dst.mkdir()
+        (dst / "sentinel").touch()
+        src = (dst if kind == "descendant" else tmp_path) / "input"
+        _create_lmdb(str(src), nframes=3, natoms=6)
+        source = "/" + str(src)
+        if kind != "descendant":
+            alias = dst / "link"
+            _link_directory(alias, src)
+            source = "/" + str(alias)
+            if kind == "chain":
+                outer = tmp_path / "outer"
+                _link_directory(outer, source)
+                source = str(outer)
+        with pytest.raises(ValueError, match="overlap"):
+            merge_lmdb([source], str(dst))
+        assert (dst / "sentinel").is_file()
+        assert LmdbDataReader(source, ["O", "H"]).nframes == 3
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows directory junctions")
+    def test_merge_preserves_junction_chain(self, tmp_path):
+        import subprocess
+
+        dst = tmp_path / "output"
+        dst.mkdir()
+        sentinel = dst / "sentinel"
+        sentinel.touch()
+        src = tmp_path / "input"
+        _create_lmdb(str(src), nframes=3, natoms=6)
+        outer = tmp_path / "outer"
+        for link, target in [(dst / "inner", src), (outer, dst / "inner")]:
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True
+            )
+        with pytest.raises(ValueError, match="overlap"):
+            merge_lmdb([str(outer)], str(dst))
+        assert sentinel.is_file()
+        assert LmdbDataReader(str(outer), ["O", "H"]).nframes == 3
+
+    def test_empty_sources_preserve_destination(self, tmp_path):
+        dst = tmp_path / "output"
+        _create_lmdb(str(dst))
+        with pytest.raises(ValueError, match="source LMDB"):
+            merge_lmdb([], str(dst))
+        assert (dst / "data.mdb").is_file()
+
+    @pytest.mark.parametrize("existing", [False, True])
+    def test_unrelated_directory_is_preserved(self, tmp_path, lmdb_dir, existing):
+        dst = tmp_path / "output"
+        if existing:
+            _create_lmdb(str(dst))
+        else:
+            dst.mkdir()
+        marker = dst / "notes"
+        marker.write_text("keep")
+        with pytest.raises(ValueError, match="non-LMDB"):
+            merge_lmdb([str(lmdb_dir)], str(dst))
+        assert marker.read_text() == "keep"
+
+    @pytest.mark.parametrize("count", ["not-a-count", -1, True, 0, 1])
+    def test_malformed_destination_is_preserved(self, tmp_path, lmdb_dir, count):
+        dst = str(tmp_path / "output")
+        with lmdb.open(dst) as env, env.begin(write=True) as txn:
+            txn.put(b"__metadata__", msgpack.packb({"nframes": count}))
+            txn.put(b"notes", b"keep")
+        with pytest.raises(ValueError, match="LMDB"):
+            merge_lmdb([str(lmdb_dir)], dst)
+        with lmdb.open(dst, readonly=True) as env, env.begin() as txn:
+            assert txn.get(b"notes") == b"keep"
+
+    def test_unrelated_key_cannot_replace_a_frame(self, tmp_path, lmdb_dir):
+        dst = str(tmp_path / "output")
+        _create_lmdb(dst, nframes=2)
+        with lmdb.open(dst) as env, env.begin(write=True) as txn:
+            txn.delete(b"000000000001")
+            txn.put(b"notes", b"keep")
+        with pytest.raises(ValueError, match="LMDB contents"):
+            merge_lmdb([str(lmdb_dir)], dst)
+        with lmdb.open(dst, readonly=True) as env, env.begin() as txn:
+            assert txn.get(b"notes") == b"keep"
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            {"notes": "keep"},
+            {"coord": None},
+            {"coords": "keep"},
+            {"coord": [1, 2]},
+            {"coords": {"type": "<f8", "shape": [1, 3], "data": bytes(16)}},
+        ],
+    )
+    def test_non_frame_before_valid_frame_is_preserved(
+        self, tmp_path, lmdb_dir, record
+    ):
+        dst = str(tmp_path / "output")
+        _create_lmdb(dst, nframes=2)
+        payload = msgpack.packb(record)
+        with lmdb.open(dst) as env, env.begin(write=True) as txn:
+            txn.put(b"000000000000", payload)
+        with pytest.raises(ValueError, match="Invalid LMDB frame"):
+            merge_lmdb([str(lmdb_dir)], dst)
+        with lmdb.open(dst, readonly=True) as env, env.begin() as txn:
+            assert txn.get(b"000000000000") == payload
+
+    def test_active_destination_is_preserved(self, tmp_path, lmdb_dir):
+        dst = str(tmp_path / "output")
+        _create_lmdb(dst, nframes=2)
+        reader = LmdbDataReader(dst, ["O", "H"])
+        try:
+            with pytest.raises(ValueError, match="open LMDB"):
+                merge_lmdb([str(lmdb_dir)], dst)
+        finally:
+            reader.close()
+        assert lmdb_data_module._read_metadata_of(dst)["nframes"] == 2
+
+    def test_replace_existing_dataset(self, tmp_path):
+        dst = str(tmp_path / "output")
+        src = str(tmp_path / "input")
+        _create_lmdb(dst, nframes=1)
+        _create_lmdb(src, nframes=2)
+        merge_lmdb([src], dst)
+        assert lmdb_data_module._read_metadata_of(dst)["nframes"] == 2

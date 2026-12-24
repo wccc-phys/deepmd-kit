@@ -46,6 +46,10 @@ from deepmd.utils.data_system import (
     get_data,
     get_neighbor_stat_data,
 )
+from deepmd.utils.pt_checkpoint import (
+    apply_pt_checkpoint_defaults,
+    normalize_pt_model_params,
+)
 from deepmd.utils.stat_file import (
     StatFileSpec,
 )
@@ -127,7 +131,7 @@ def load_checkpoint_model(
         ModelWrapper,
     )
 
-    model_params = state_dict["_extra_state"]["model_params"]
+    model_params = normalize_pt_model_params(state_dict["_extra_state"]["model_params"])
     from deepmd.pt.infer.deep_eval import (
         _rebuild_from_state_dict,
     )
@@ -143,7 +147,6 @@ def load_checkpoint_model(
         )
         if init_out_stat is not None:
             init_out_stat()
-
     if branch is None:
         model = get_model(deepcopy(model_params))
         rebuild(model)
@@ -380,7 +383,25 @@ class PTExptTrainEntrypoint(AbstractTrainEntrypoint):
             )
             if "model" in init_state_dict:
                 init_state_dict = init_state_dict["model"]
-            config["model"] = init_state_dict["_extra_state"]["model_params"]
+            config["model"] = normalize_pt_model_params(
+                init_state_dict["_extra_state"]["model_params"]
+            )
+
+        # Preserve legacy property-checkpoint semantics before argcheck adds
+        # the constructor default for an omitted ``distinguish_types`` field.
+        if options.init_model is not None or options.restart is not None:
+            resume_path = options.init_model or options.restart
+            if not resume_path.endswith((".pte", ".pt2")):
+                resume_state_dict = torch.load(
+                    resume_path, map_location=DEVICE, weights_only=True
+                )
+                if "model" in resume_state_dict:
+                    resume_state_dict = resume_state_dict["model"]
+                resume_model_params = resume_state_dict.get("_extra_state", {}).get(
+                    "model_params"
+                )
+                if isinstance(resume_model_params, dict):
+                    apply_pt_checkpoint_defaults(config["model"], resume_model_params)
 
         return config
 
@@ -492,6 +513,7 @@ class PTExptTrainEntrypoint(AbstractTrainEntrypoint):
             finetune_links=self.finetune_links,
             shared_links=self.shared_links,
         )
+        trainer.trace_output.check_paths(Path(options.input_file), Path(options.output))
         # Persist the neighbor statistic on the model so that `dp compress`
         # reads it from the checkpoint instead of rescanning the training data.
         if isinstance(neighbor_stat, dict):
@@ -989,6 +1011,7 @@ def main(args: list[str] | argparse.Namespace | None = None) -> None:
             head=FLAGS.head,
             lower_kind=getattr(FLAGS, "lower_kind", "auto"),
             compress=getattr(FLAGS, "compress", False),
+            with_comm=not getattr(FLAGS, "no_comm_artifact", False),
         )
     elif FLAGS.command == "change-bias":
         change_bias(

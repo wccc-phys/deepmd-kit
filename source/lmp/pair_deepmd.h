@@ -54,6 +54,7 @@ class PairDeepMD : public PairDeepBaseModel {
   double eval_energy_with_uparam(const std::vector<double>& uparam_override);
 
  protected:
+  virtual int model_device() { return get_node_rank(); }
   // The first model of the ensemble, which drives the dynamics, and the
   // others, evaluated at the steps that write the model deviation.
   deepmd_compat::DeepPot deep_pot;

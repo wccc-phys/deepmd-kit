@@ -2,6 +2,7 @@
 """JAX DPA4 model and native-spin parity against the PyTorch implementation."""
 
 import copy
+import warnings
 from pathlib import (
     Path,
 )
@@ -134,6 +135,30 @@ def test_full_neighbor_requirement_is_independent_of_spin(
     model = get_model(model_config())
     assert model.uses_full_neighbor_list()
     assert BaseModel.deserialize(model.serialize()).uses_full_neighbor_list()
+
+
+@pytest.mark.parametrize(
+    "scheme,expected",
+    [
+        ("native:soc", "orbit"),
+        ("native:nonsoc", "exchange"),
+        ("native", "orbit"),
+        ("native:orbit", "orbit"),
+        ("native:exchange", "exchange"),
+    ],
+)
+@pytest.mark.parametrize("bridging", [False, True])
+def test_native_spin_scheme_builds_and_serializes(
+    scheme: str, expected: str, bridging: bool
+) -> None:
+    config = model_config(spin=True, bridging=bridging)
+    config["spin"]["scheme"] = scheme
+    model = get_model(config)
+    restored = BaseModel.deserialize(model.serialize())
+    for instance in (model, restored):
+        atomic = instance.atomic_model
+        learned = atomic.models[0] if bridging else atomic
+        assert learned.descriptor.spin_mode == expected
 
 
 def _reference(config: dict[str, Any]) -> Any:
@@ -332,3 +357,25 @@ def test_coordinate_correction_preserves_total_virial() -> None:
         atol=1e-12,
     )
     assert np.linalg.norm(delta) > 1e-8
+
+
+def test_reordered_child_exclusion() -> None:
+    from ..dpa4_fixtures import (
+        check_reordered_child_exclusion,
+    )
+
+    check_reordered_child_exclusion(model_config(), get_model)
+
+
+def test_shared_exclusion_in_bridged_model() -> None:
+    config = model_config(bridging=True)
+    config["descriptor"]["exclude_types"] = [[0, 1]]
+    config["pair_exclude_types"] = [[1, 0]]
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "error", "Using descriptor.exclude_types", FutureWarning
+        )
+        get_model(config)
+    del config["pair_exclude_types"]
+    with pytest.warns(FutureWarning, match="pair_exclude_types"):
+        get_model(config)

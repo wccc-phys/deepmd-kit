@@ -29,6 +29,35 @@ namespace deepmd_compat = deepmd::hpp;
 #define FLOAT_PREC double
 
 namespace LAMMPS_NS {
+void prepare_parameter_computes(LAMMPS* lmp);
+void make_fparam_from_compute(LAMMPS* lmp,
+                              const std::string& compute_fparam_id,
+                              int dim_fparam,
+                              std::vector<double>& fparam);
+void make_fparam_from_fix(LAMMPS* lmp,
+                          const std::string& fix_fparam_id,
+                          int dim_fparam,
+                          int fix_fparam_index,
+                          std::vector<double>& fparam);
+void make_aparam_from_compute(LAMMPS* lmp,
+                              const std::string& compute_aparam_id,
+                              int dim_aparam,
+                              std::vector<double>& aparam);
+
+void make_aparam_from_fix(LAMMPS* lmp,
+                          const std::string& id,
+                          int dim_aparam,
+                          std::vector<double>& aparam);
+void make_uparam_from_compute(LAMMPS* lmp,
+                              const std::string& compute_uparam_id,
+                              int dim_uparam,
+                              std::vector<double>& uparam);
+void make_uparam_from_fix(LAMMPS* lmp,
+                          const std::string& fix_uparam_id,
+                          int fix_uparam_index,
+                          int dim_uparam,
+                          std::vector<double>& uparam);
+
 class PairDeepBaseModel : public Pair {
  public:
   PairDeepBaseModel(class LAMMPS*, const char*, deepmd_compat::DeepBaseModel&);

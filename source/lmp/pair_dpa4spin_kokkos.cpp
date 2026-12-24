@@ -41,6 +41,11 @@ PairDPA4SpinKokkos<DeviceType>::PairDPA4SpinKokkos(LAMMPS* lmp)
 }
 
 template <class DeviceType>
+int PairDPA4SpinKokkos<DeviceType>::model_device() {
+  return kokkos_model_device<DeviceType>(error);
+}
+
+template <class DeviceType>
 int PairDPA4SpinKokkos<DeviceType>::pack_reverse_comm(int n,
                                                       int first,
                                                       double* buf) {
@@ -150,11 +155,6 @@ void PairDPA4SpinKokkos<DeviceType>::init_style() {
                "DeePMD-kit plugin against that LAMMPS build.");
   }
 
-  // The device-resident entry point runs the model on an accelerator, so the
-  // Kokkos host execution space has nothing to hand it.
-  if (std::is_same<DeviceType, LMPHostType>::value) {
-    error->all(FLERR, "pair style dpa4spin/kk runs on the GPU backend only.");
-  }
   // The constructor runs before LAMMPS confirms that KOKKOS is enabled, so
   // the virial of the graph is allocated here, once: its address stays fixed
   // from run to run, as the replay of a graph without halo nodes keys on it.
@@ -440,29 +440,9 @@ void PairDPA4SpinKokkos<DeviceType>::compute(int eflag, int vflag) {
   }
 
   if (cvflag_atom) {
-    // Centroid per-atom virial is reported on owned atoms. Contributions
-    // carried by extended ghost nodes are folded to their owners explicitly
-    // because the KOKKOS full-list path runs with newton pair disabled.
-    auto h_av = Kokkos::create_mirror_view(d_atom_virial);
-    Kokkos::deep_copy(h_av, d_atom_virial);
-    auto h_m2l = compact_graph.k_model2loc.view_host();
-    const double vscale = scale[1][1] * ener_unit_cvt_factor;
-    const int map9[9] = {0, 4, 8, 3, 6, 7, 1, 2, 5};
-    std::vector<double> atom_virial(static_cast<std::size_t>(9) * nall, 0.0);
-    for (int m = 0; m < nnode_m; ++m) {
-      const int ii = h_m2l(m);
-      for (int k = 0; k < 9; ++k) {
-        atom_virial[9 * ii + k] = vscale * h_av(9 * m + map9[k]);
-      }
-    }
-    if (multi_rank) {
-      ghost_fold.fold(comm, world, this, atom_virial, 9);
-    }
-    for (int i = 0; i < nlocal; ++i) {
-      for (int k = 0; k < 9; ++k) {
-        cvatom[i][k] += atom_virial[9 * i + k];
-      }
-    }
+    compact_graph.add_atom_virials(d_atom_virial,
+                                   scale[1][1] * ener_unit_cvt_factor, cvatom,
+                                   ghost_fold, this);
   }
 
   // === Evaluate the further models of an ensemble ===

@@ -185,12 +185,14 @@ from deepmd.pt_expt.train.gradient import (
     clip_grad_norm_,
     separate_gradient_storage,
 )
+from deepmd.pt_expt.train.profiling import (
+    TraceOutput,
+)
 from deepmd.pt_expt.train.utils import (
     MatmulPrecisionPolicy,
     count_parameters,
     infer_compile_enabled,
     infer_env_defaults,
-    resolve_best_checkpoint_dir,
     scoped_env_defaults,
 )
 from deepmd.pt_expt.train.validation import (
@@ -222,6 +224,10 @@ from deepmd.utils.data_system import (
 )
 from deepmd.utils.finetune import (
     warn_configuration_mismatch_during_finetune,
+)
+from deepmd.utils.pt_checkpoint import (
+    apply_pt_checkpoint_defaults,
+    normalize_pt_model_params,
 )
 from deepmd.utils.stat_file import (
     StatFileSpec,
@@ -2042,7 +2048,28 @@ class Trainer(AbstractTrainer):
         self.restart_training = restart_model is not None
 
         model_params = config["model"]
+        if resuming and not resume_model.endswith((".pte", ".pt2")):
+            resume_state = torch.load(
+                resume_model, map_location="cpu", weights_only=True
+            )
+            if "model" in resume_state:
+                resume_state = resume_state["model"]
+            resume_model_params = resume_state.get("_extra_state", {}).get(
+                "model_params"
+            )
+            if isinstance(resume_model_params, dict):
+                apply_pt_checkpoint_defaults(model_params, resume_model_params)
+            del resume_state
         training_params = config["training"]
+        self.tensorboard_dir = (
+            training_params.get("tensorboard_log_dir", "log")
+            if training_params.get("tensorboard")
+            else None
+        )
+        self.tensorboard_freq = training_params.get("tensorboard_freq", 1)
+        if self.tensorboard_dir is not None and self.tensorboard_freq < 1:
+            raise ValueError("tensorboard_freq must be positive")
+        self.writer = None
         self._configured_data_seed = training_params.get("seed")
         optimizer_params = config.get("optimizer", {})
         validating_params = config.get("validating", {}) or {}
@@ -2080,6 +2107,10 @@ class Trainer(AbstractTrainer):
         self.is_distributed = dist.is_available() and dist.is_initialized()
         self.rank = dist.get_rank() if self.is_distributed else 0
         self.world_size = dist.get_world_size() if self.is_distributed else 1
+        self.trace_output = TraceOutput.from_config(
+            training_params, self.rank, self.world_size
+        )
+        self.profiler = None
         self.task_sampling = task_sampling_mode(training_params, self.num_model)
         # Keep task draws separate from rank-local data-loader draws.
         self._task_rng = make_task_rng(
@@ -2337,6 +2368,12 @@ class Trainer(AbstractTrainer):
             rank=self.rank,
         )
 
+        self.default_best_dir = (
+            self.ckpt_store.directory / (self.ckpt_store.prefix.name + ".best")
+            if training_params.get("save_dir")
+            else self.ckpt_store.prefix.parent
+        )
+
         # Learning rate -------------------------------------------------------
         self.lr_schedule = make_learning_rate_schedule(
             config["learning_rate"], self.num_steps
@@ -2456,7 +2493,9 @@ class Trainer(AbstractTrainer):
                     pretrained_model_params = data["model_def_script"]
                     pretrained_model = BaseModel.deserialize(data["model"]).to(DEVICE)
                 else:
-                    pretrained_model_params = state_dict["_extra_state"]["model_params"]
+                    pretrained_model_params = normalize_pt_model_params(
+                        state_dict["_extra_state"]["model_params"]
+                    )
 
                 # Build pretrained model (single-task or multi-task)
                 if "model_dict" not in pretrained_model_params:
@@ -2667,6 +2706,18 @@ class Trainer(AbstractTrainer):
                 # the same architecture initializes the plain part of an MoE
                 # model; the terms of MoE keep their initial zero.
                 target_state = self._unwrapped.state_dict()
+                # Keep the effective model parameters from the current
+                # construction.  Legacy checkpoints omit property
+                # ``distinguish_types``; restoring their extra state here
+                # would make a subsequent save lose an explicit config value.
+                current_extra_state = target_state["_extra_state"]
+                if self.restart_training:
+                    state_dict["_extra_state"] = {
+                        **state_dict.get("_extra_state", {}),
+                        "model_params": current_extra_state["model_params"],
+                    }
+                else:
+                    state_dict["_extra_state"] = current_extra_state
                 check_expert_state(
                     [name for name in target_state if name not in state_dict],
                     [name for name in state_dict if name not in target_state],
@@ -2815,6 +2866,8 @@ class Trainer(AbstractTrainer):
             validation_data=self.validation_data if not self.multi_task else None,
         )
 
+        self._validate_trace_destination(init_model, restart_model, finetune_model)
+
         if is_node_main_process(self.rank):
             log_parameter_counts(
                 {key: count_parameters(self.models[key]) for key in self.model_keys},
@@ -2826,6 +2879,31 @@ class Trainer(AbstractTrainer):
         self._restore_data_progress(
             data_progress, reset=training_params.get("reset_data_progress", False)
         )
+
+    def _validate_trace_destination(self, *sources: str | None) -> None:
+        """Keep profiler traces separate from training outputs."""
+        target = self.trace_output.destination
+        if target is None:
+            return
+        path = target.resolve()
+        outputs = [Path(self.disp_file), *(Path(p) for p in sources if p)]
+        for store in (self.ckpt_store, self.ema_ckpt_store):
+            outputs.append(Path(f"{store.prefix}{store.suffix}"))
+            if store.pointer_file is not None:
+                outputs.append(store.pointer_file)
+            if store.holds(path):
+                raise ValueError(f"profiling_file conflicts with checkpoint {target}")
+        for validator in (self.full_validator, self.ema_full_validator):
+            if validator is not None:
+                outputs.append(validator.full_val_file)
+                if (
+                    path.parent == validator.checkpoint_dir.resolve()
+                    and validator.best_checkpoint_pattern.fullmatch(path.name)
+                ):
+                    raise ValueError(
+                        f"profiling_file conflicts with best checkpoint {target}"
+                    )
+        self.trace_output.check_paths(*outputs)
 
     def _create_full_validators(
         self,
@@ -2847,8 +2925,8 @@ class Trainer(AbstractTrainer):
             num_steps=self.num_steps,
             rank=self.rank,
             restart_training=self.restart_training,
-            checkpoint_dir=resolve_best_checkpoint_dir(
-                validating_params, self.save_ckpt
+            checkpoint_dir=Path(
+                validating_params.get("save_best_dir") or self.default_best_dir
             ),
             ensure_supported=lambda: self._raise_if_full_validation_unsupported(
                 validation_data
@@ -3795,6 +3873,66 @@ class Trainer(AbstractTrainer):
     def on_train_begin(self, tasks: TrainingTaskCollection) -> None:
         """Switch the wrapper to training mode."""
         self.wrapper.train()
+        if self.tensorboard_dir is not None:
+            self._last_event_time = time.monotonic()
+            if self.rank_context.is_chief:
+                from torch.utils.tensorboard import (
+                    SummaryWriter,
+                )
+
+                self.writer = SummaryWriter(
+                    log_dir=self.tensorboard_dir,
+                    purge_step=self.start_step + 1,
+                )
+
+        self.profiler = self.trace_output.create_profiler(
+            self.num_steps - self.start_step
+        )
+        if self.profiler is not None:
+            self.profiler.start()
+
+    def on_train_end(self, tasks: TrainingTaskCollection) -> None:
+        try:
+            if self.profiler is not None:
+                self._close_resource(self.profiler.stop, "profiler")
+        finally:
+            self.profiler = None
+            writer, self.writer = self.writer, None
+            if writer is not None:
+                self._close_resource(writer.close, "writer")
+
+    def _close_resource(self, close: Callable[[], None], name: str) -> None:
+        """Keep the first failure while releasing all training resources."""
+        try:
+            close()
+        except Exception:
+            if not self._training_failed:
+                self._training_failed = True
+                raise
+            log.exception("Could not close the training %s", name)
+
+    def _write_train_event(
+        self, task_key: str, step: int, metrics: dict[str, Any], lr: float
+    ) -> None:
+        values = self._more_loss_to_float(metrics)
+        records = [(task_key, values)]
+        if self.is_distributed:
+            records = [None] * self.world_size if self.rank_context.is_chief else None
+            dist.gather_object((task_key, values), records, dst=0)
+        if self.writer is None:
+            return
+        grouped = {}
+        for task_name, rank_values in records:
+            for key, value in rank_values.items():
+                grouped.setdefault((task_name, key), []).append(value)
+        for (task_name, key), samples in grouped.items():
+            self.writer.add_scalar(f"{task_name}/train/{key}", np.mean(samples), step)
+        self.writer.add_scalar("train/learning_rate", lr, step)
+        now = time.monotonic()
+        self.writer.add_scalar(
+            "train/interval_seconds", now - self._last_event_time, step
+        )
+        self._last_event_time = now
 
     def collect_display_results(
         self,
@@ -3861,7 +3999,11 @@ class Trainer(AbstractTrainer):
         synchronize_contact_edges(self.wrapper)
         if self.model_ema is not None:
             self.model_ema.update()
-        return TrainStepResult(
+        if self.tensorboard_dir is not None and (
+            step == 0 or (step + 1) % self.tensorboard_freq == 0
+        ):
+            self._write_train_event(task_key, step + 1, more_loss, cur_lr_sched)
+        result = TrainStepResult(
             task_key=task_key,
             step=step,
             train_results=(
@@ -3879,6 +4021,13 @@ class Trainer(AbstractTrainer):
                 "cur_lr_sched": cur_lr_sched,
             },
         )
+
+        return result
+
+    def on_iteration_end(self) -> None:
+        """Advance the profiler after all events for this step."""
+        if self.profiler is not None:
+            self.profiler.step()
 
     def evaluate_training(
         self,
@@ -3943,6 +4092,9 @@ class Trainer(AbstractTrainer):
             valid_results = {
                 key: value / sum_natoms for key, value in valid_results.items()
             }
+        if self.writer is not None:
+            for key, value in valid_results.items():
+                self.writer.add_scalar(f"{task.key}/validation/{key}", value, step + 1)
         return valid_results
 
     def learning_rate(self, step: int) -> float:

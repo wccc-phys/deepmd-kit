@@ -32,6 +32,9 @@ from concurrent.futures.process import (
 from dataclasses import (
     dataclass,
 )
+from functools import (
+    cached_property,
+)
 from itertools import (
     islice,
 )
@@ -44,6 +47,7 @@ from typing import (
     overload,
 )
 
+import array_api_compat
 import lmdb
 import msgpack
 import numpy as np
@@ -518,6 +522,122 @@ class _AvailabilityIndex:
         return list(np.split(ordered_indices, cuts))
 
 
+@dataclass(frozen=True)
+class _StoredAvailability:
+    signatures: tuple[frozenset[str], ...]
+    frame_ids: np.ndarray | None
+
+    @staticmethod
+    def _id_dtype(size: int) -> np.dtype:
+        return np.dtype(np.min_scalar_type(max(0, size - 1))).newbyteorder("<")
+
+    @classmethod
+    def for_merge(
+        cls, indexes: list["_StoredAvailability | None"], nframes: int
+    ) -> "_StoredAvailability | None":
+        """Allocate one output index when all sources have exact labels."""
+        rows: dict[frozenset[str], None] = {}
+        for index in indexes:
+            if index is None:
+                return None
+            rows.update(dict.fromkeys(index.signatures))
+        if not rows:
+            return None
+        ids = (
+            np.empty(nframes, dtype=cls._id_dtype(len(rows))) if len(rows) > 1 else None
+        )
+        return cls(tuple(rows), ids)
+
+    def remap(self, source: "_StoredAvailability | None") -> np.ndarray:
+        """Map each source signature to its output ID."""
+        assert source is not None and self.frame_ids is not None
+        return np.asarray(
+            [self._codes[row] for row in source.signatures], dtype=self.frame_ids.dtype
+        )
+
+    @cached_property
+    def _codes(self) -> dict[frozenset[str], int]:
+        return {row: i for i, row in enumerate(self.signatures)}
+
+    def to_metadata(self, written: int) -> dict[str, Any]:
+        """Serialize IDs for successfully copied frames only."""
+        result: dict[str, Any] = {
+            "version": 1,
+            "signatures": [sorted(row) for row in self.signatures],
+        }
+        if self.frame_ids is not None:
+            result["frame_ids"] = self.frame_ids[:written].tobytes()
+        return result
+
+    @classmethod
+    def from_metadata(cls, meta: dict, nframes: int) -> "_StoredAvailability | None":
+        if "label_availability" not in meta:
+            return None
+        index = meta["label_availability"]
+        if (
+            not isinstance(index, dict)
+            or type(index.get("version")) is not int
+            or index["version"] != 1
+        ):
+            raise ValueError("unsupported LMDB label_availability version")
+        rows = index.get("signatures")
+        if (
+            not isinstance(rows, list)
+            or (not rows and nframes != 0)
+            or not all(
+                isinstance(row, list)
+                and all(
+                    isinstance(k, str)
+                    and k
+                    and not k.startswith("find_")
+                    and _canonical_lmdb_key(k) == k
+                    for k in row
+                )
+                and len(set(row)) == len(row)
+                for row in rows
+            )
+        ):
+            raise ValueError("invalid LMDB label_availability signatures")
+        signatures = tuple(frozenset(row) for row in rows)
+        if len(set(signatures)) != len(rows):
+            raise ValueError("duplicate LMDB label_availability signatures")
+        if len(rows) == 1 and "frame_ids" not in index:
+            return cls(signatures, None)
+        # The signature count fixes the width; the wire representation is little endian.
+        dtype = cls._id_dtype(len(rows))
+        raw = index.get("frame_ids")
+        if not isinstance(raw, bytes) or len(raw) != nframes * dtype.itemsize:
+            raise ValueError(
+                "invalid LMDB label_availability frame_ids length or encoding"
+            )
+        ids = np.frombuffer(raw, dtype=dtype)
+        if ids.size and int(ids.max()) >= len(rows):
+            raise ValueError("invalid LMDB label_availability frame_ids range")
+        return cls(signatures, ids)
+
+    def groups(
+        self,
+        keys: Sequence[str],
+        indices: np.ndarray,
+        retained_keys: np.ndarray | None = None,
+    ) -> list[np.ndarray]:
+        if not len(indices):
+            return []
+        if self.frame_ids is None:
+            return [indices]
+        masks = [tuple(k in row for k in keys) for row in self.signatures]
+        distinct = {mask: i for i, mask in enumerate(dict.fromkeys(masks))}
+        if len(distinct) == 1:
+            return [indices]
+        projection = np.asarray(
+            [distinct[mask] for mask in masks], dtype=self.frame_ids.dtype
+        )
+        positions = indices if retained_keys is None else retained_keys[indices]
+        return _AvailabilityIndex(
+            projection[self.frame_ids[positions]], len(distinct)
+        ).groups(indices)
+
+
 def _widen_signature_ids(ids: np.ndarray, written: int) -> np.ndarray:
     """Return the next wider unsigned ID buffer, preserving written entries."""
     widths = {
@@ -976,7 +1096,7 @@ def _resolve_derived_requirement(
         return
 
     box = frame.get("box")
-    if box is not None and np.allclose(box, 0.0):
+    if not _is_periodic(box):
         box = None
     frame[key] = np.array(
         [
@@ -991,6 +1111,11 @@ def _resolve_derived_requirement(
         dtype=_resolve_frame_dtype(config, key),
     )
     frame[f"find_{key}"] = np.float32(1.0)
+
+
+def _normalize_box(box: np.ndarray, config: LmdbDecodeConfig) -> np.ndarray:
+    """Return a flat cell in the requested precision."""
+    return box.reshape(9).astype(_resolve_frame_dtype(config, "box"), copy=False)
 
 
 def decode_lmdb_frame(
@@ -1038,11 +1163,7 @@ def decode_lmdb_frame(
             .astype(_resolve_frame_dtype(config, "coord"), copy=False)
         )
     if "box" in frame and isinstance(frame["box"], np.ndarray):
-        frame["box"] = (
-            frame["box"]
-            .reshape(9)
-            .astype(_resolve_frame_dtype(config, "box"), copy=False)
-        )
+        frame["box"] = _normalize_box(frame["box"], config)
     if "energy" in frame:
         value = frame["energy"]
         if isinstance(value, np.ndarray):
@@ -2316,9 +2437,11 @@ class LmdbDataReader:
         # the readahead this one large sequential value depends on. Training
         # draws frames in shuffled order and so leaves it disabled.
         meta = _read_metadata_of(self.lmdb_path)
-        self._env = _open_lmdb(self.lmdb_path)
-
         self.nframes, self._frame_fmt, self._natoms_per_type = _parse_metadata(meta)
+        self._stored_availability = _StoredAvailability.from_metadata(
+            meta, self.nframes
+        )
+        self._env = _open_lmdb(self.lmdb_path)
         self._natoms = sum(self._natoms_per_type)
         self._ntypes = len(type_map)
 
@@ -2899,6 +3022,12 @@ class LmdbDataReader:
         if not availability_keys:
             self._uniform_availability = True
             return [indices]
+        if self._stored_availability is not None:
+            return self._stored_availability.groups(
+                availability_keys,
+                indices,
+                None if self._keys_are_identity else self._retained_keys,
+            )
         if self._uniform_availability is None:
             self._uniform_availability = _probe_uniform_availability(
                 self._transaction(),
@@ -3169,8 +3298,6 @@ def collate_lmdb_frames(
     dict[str, Any]
         One collated batch.
     """
-    import array_api_compat
-
     if not frames:
         raise ValueError("collate_lmdb_frames requires at least one frame")
 
@@ -4160,6 +4287,16 @@ class DistributedLmdbBatchSampler:
         return self._world_size
 
 
+def _periodic_cells(boxes: np.ndarray) -> np.ndarray:
+    """Return one periodicity flag per flattened cell."""
+    xp = array_api_compat.array_namespace(boxes)
+    return ~xp.all(xp.abs(xp.reshape(boxes, (-1, 9))) <= 1e-8, axis=1)
+
+
+def _is_periodic(box: np.ndarray | None) -> bool:
+    return box is not None and bool(_periodic_cells(box)[0])
+
+
 def make_neighbor_stat_data(
     lmdb_path: str,
     type_map: list[str] | None,
@@ -4183,23 +4320,22 @@ def make_neighbor_stat_data(
     else:
         indices = np.arange(nframes, dtype=np.int64)
 
-    # Read sampled frames, group by nloc
-    nloc_frames: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray | None]]] = {}
+    groups: dict[
+        tuple[int, bool], list[tuple[np.ndarray, np.ndarray, np.ndarray | None]]
+    ] = {}
     for idx in indices:
         frame = reader[int(idx)]
         atype = frame["atype"]
-        nloc = len(atype)
-        nloc_frames.setdefault(nloc, []).append(
-            (frame["coord"], atype, frame.get("box"))
+        box = frame.get("box")
+        groups.setdefault((len(atype), _is_periodic(box)), []).append(
+            (frame["coord"], atype, box)
         )
 
-    # Build per-nloc data_system proxies
     data_systems = []
     system_dirs: list[str] = []
-    for nloc, frames in nloc_frames.items():
+    for (nloc, has_box), frames in groups.items():
         coords = np.stack([c.reshape(nloc * 3) for c, _, _ in frames])
         types = np.stack([a.reshape(nloc) for _, a, _ in frames])
-        has_box = frames[0][2] is not None
         boxes = np.stack([b.reshape(9) for _, _, b in frames]) if has_box else None
         set_data = {"coord": coords, "type": types, "box": boxes}
         label = f"lmdb:{nloc}atoms"
@@ -4248,9 +4384,11 @@ class LmdbTestData:
         meta = _read_metadata_of(self.lmdb_path)
         # Every read this class serves walks a group in ascending key order,
         # which is the pattern kernel readahead exists for.
-        self._env = _open_lmdb(self.lmdb_path, sequential=True)
-
         self.nframes, self._frame_fmt, self._natoms_per_type = _parse_metadata(meta)
+        self._stored_availability = _StoredAvailability.from_metadata(
+            meta, self.nframes
+        )
+        self._env = _open_lmdb(self.lmdb_path, sequential=True)
         self._natoms = sum(self._natoms_per_type)
         self._ntypes = (
             len(self._type_map) if self._type_map else len(self._natoms_per_type)
@@ -4281,8 +4419,8 @@ class LmdbTestData:
             lmdb_type_map=self._lmdb_type_map,
         )
 
-        # Detect PBC from the first retained frame.
-        self.pbc = True
+        # Keep the original precision for box requirements registered after construction.
+        self._probe_box = None
         first = next(
             (indices[0] for indices in self._nloc_groups.values() if len(indices)), None
         )
@@ -4291,10 +4429,14 @@ class LmdbTestData:
                 raw = transaction.get(format(first, self._frame_fmt).encode())
             if raw is not None:
                 frame = _remap_keys(msgpack.unpackb(raw, raw=False))
-                box = _decode_value(frame.get("box"), copy_arrays=False)
-                self.pbc = isinstance(box, np.ndarray) and not np.allclose(box, 0.0)
-
+                self._probe_box = _decode_value(frame.get("box"), copy_arrays=True)
+        self._refresh_pbc()
         self.mixed_type = True
+
+    def _refresh_pbc(self) -> None:
+        self.pbc = self._probe_box is not None and _is_periodic(
+            _normalize_box(self._probe_box, self._decode_config)
+        )
 
     def _select_frames(
         self,
@@ -4421,6 +4563,8 @@ class LmdbTestData:
         if not availability_keys:
             self._uniform_availability = True
             return [frame_indices]
+        if self._stored_availability is not None:
+            return self._stored_availability.groups(availability_keys, frame_indices)
         if self._uniform_availability is None:
             groups = list(self._nloc_groups.values())
             per_group = max(1, _AVAILABILITY_PROBE_FRAMES // max(len(groups), 1))
@@ -4517,6 +4661,8 @@ class LmdbTestData:
             source_policy=source_policy,
         )
         self._requirements[key] = requirement.dict
+        if key == "box":
+            self._refresh_pbc()
         self._uniform_availability = None
         self._availability_indices.clear()
         self._full_availability_index = None
@@ -4542,18 +4688,7 @@ class LmdbTestData:
             )
 
     def _resolve_dtype(self, key: str) -> np.dtype:
-        """Resolve target dtype for a key using registered requirements."""
-        if key in self._requirements:
-            req = self._requirements[key]
-            dtype = req.get("dtype")
-            if dtype is not None:
-                return dtype
-            if req.get("high_prec", False):
-                return GLOBAL_ENER_FLOAT_PRECISION
-            return GLOBAL_NP_FLOAT_PRECISION
-        if key in _HIGH_PREC_KEYS:
-            return GLOBAL_ENER_FLOAT_PRECISION
-        return GLOBAL_NP_FLOAT_PRECISION
+        return _resolve_frame_dtype(self._decode_config, key)
 
     def get_test(self, nloc: int | None = None) -> dict[str, Any]:
         """Return frames stacked as numpy arrays.
@@ -4663,6 +4798,7 @@ class LmdbTestData:
         # Core arrays
         coords = []
         boxes = []
+        zero_box = np.zeros(9, dtype=self._resolve_dtype("box"))
         atypes = []
 
         for frame in frames:
@@ -4672,10 +4808,7 @@ class LmdbTestData:
                     .reshape(natoms * 3)
                     .astype(self._resolve_dtype("coord"))
                 )
-            if "box" in frame and isinstance(frame["box"], np.ndarray):
-                boxes.append(frame["box"].reshape(9).astype(self._resolve_dtype("box")))
-            else:
-                boxes.append(np.zeros(9, dtype=self._resolve_dtype("box")))
+            boxes.append(frame["box"] if frame.get("box") is not None else zero_box)
             if "atype" in frame and isinstance(frame["atype"], np.ndarray):
                 atypes.append(frame["atype"].reshape(natoms).astype(np.int64))
 
@@ -4689,6 +4822,12 @@ class LmdbTestData:
             if boxes
             else np.zeros((0, 9), dtype=self._resolve_dtype("box"))
         )
+        xp = array_api_compat.array_namespace(result["box"])
+        if xp.any(_periodic_cells(result["box"]) != self.pbc):
+            raise ValueError(
+                "LMDB test frames mix periodic and nonperiodic boundary conditions. "
+                "Test periodic and nonperiodic systems separately."
+            )
         result["type"] = (
             np.stack(atypes) if atypes else np.zeros((0, natoms), dtype=np.int64)
         )
@@ -4706,8 +4845,7 @@ class LmdbTestData:
                     continue
                 if fk not in all_keys:
                     all_keys[fk] = {"ndof": None, "atomic": False, "default": 0.0}
-        for key, req in self._requirements.items():
-            all_keys[key] = req
+        all_keys.update(self._requirements)
 
         for key in all_keys:
             has_key = all(_frame_source_available(frame, key) for frame in frames)
@@ -4715,6 +4853,9 @@ class LmdbTestData:
             if requirement is None and not has_key:
                 # An unregistered field that only part of the group carries
                 # has no complete column and remains outside the result.
+                continue
+            result[f"find_{key}"] = float(has_key)
+            if key == "box":
                 continue
             arrays: list[np.ndarray] = []
             for frame in frames:
@@ -4731,7 +4872,6 @@ class LmdbTestData:
                         f"{frame.get('fid', '<unknown>')} of {self.lmdb_path}"
                     )
             result[key] = np.stack(arrays)
-            result[f"find_{key}"] = 1.0 if has_key else 0.0
 
         return result
 
@@ -4827,15 +4967,24 @@ def _copy_lmdb_source(
     frame_nlocs: list[int],
     frame_system_ids: list[int],
     system_id_offset: int,
+    parsed: tuple[int, str, list[int]],
+    index: _StoredAvailability | None,
+    merged: _StoredAvailability | None,
 ) -> tuple[int, dict, int]:
     """Copy one validated source under a ref-counted environment lease.
 
     The caller supplies metadata collected during the validation preflight so
     this copy pass does not read and decode it a second time.
     """
-    src_env = _open_lmdb(src_path)
+    src_env = _open_lmdb(src_path, sequential=True)
     try:
-        nframes, src_format, natoms_per_type = _parse_metadata(metadata)
+        nframes, src_format, natoms_per_type = parsed
+        merged_ids = merged.frame_ids if merged is not None else None
+        remap = (
+            merged.remap(index)
+            if merged_ids is not None and merged is not None
+            else None
+        )
         fallback_natoms = sum(natoms_per_type)
         source_nlocs = metadata.get("frame_nlocs")
         source_system_ids = metadata.get("frame_system_ids")
@@ -4848,6 +4997,10 @@ def _copy_lmdb_source(
                     continue
                 destination_key = format(frame_idx, dst_format).encode()
                 dst_txn.put(destination_key, raw)
+                if merged_ids is not None and remap is not None and index is not None:
+                    merged_ids[frame_idx] = remap[
+                        0 if index.frame_ids is None else index.frame_ids[source_index]
+                    ]
 
                 if source_nlocs is not None:
                     frame_nlocs.append(int(source_nlocs[source_index]))
@@ -4883,6 +5036,64 @@ def _copy_lmdb_source(
         _close_lmdb(src_path)
 
 
+def _validate_merge_destination(destination: Path, *, check_records: bool) -> None:
+    """Check the destination path and optionally validate its records."""
+    if not destination.is_dir():
+        raise ValueError(f"Refusing to replace a non-directory: {destination}")
+    if not any(destination.iterdir()):
+        return
+    dst_path = str(destination)
+    if (
+        any(
+            entry.name not in {"data.mdb", "lock.mdb"}
+            or entry.is_symlink()
+            or not entry.is_file()
+            for entry in destination.iterdir()
+        )
+        or not (destination / "data.mdb").is_file()
+    ):
+        raise ValueError(f"Refusing to replace a non-LMDB directory: {dst_path}")
+    if str(destination) in _ENV_CACHE:
+        raise ValueError(f"Cannot replace an open LMDB: {dst_path}")
+    if not check_records:
+        return
+    with (
+        lmdb.open(dst_path, readonly=True, lock=False, readahead=True) as env,
+        env.begin() as txn,
+    ):
+        meta = _read_metadata(txn)
+        nframes, fmt, _ = _parse_metadata(meta)
+        if type(nframes) is not int or nframes < 0:
+            raise ValueError(f"Invalid LMDB frame count: {dst_path}")
+        nlocs = meta.get("frame_nlocs")
+        if txn.stat()["entries"] != nframes + 1 or (
+            nlocs is not None and len(nlocs) != nframes
+        ):
+            raise ValueError(f"Unexpected LMDB contents: {dst_path}")
+        for i in range(nframes):
+            key = format(i, fmt)
+            if not key.isdecimal() or int(key) != i:
+                raise ValueError(f"Invalid LMDB frame key: {key}")
+            payload = txn.get(key.encode())
+            if payload is None:
+                raise ValueError(f"Unexpected LMDB contents: {dst_path}")
+            try:
+                frame = msgpack.unpackb(payload, raw=False)
+                coord = _remap_keys(frame)["coord"] if isinstance(frame, dict) else None
+                array = (
+                    _decode_array(coord, copy=False)
+                    if _is_encoded_array(coord)
+                    else np.asarray(coord)
+                )
+                if array.dtype.kind not in "iuf" or not array.size:
+                    raise ValueError("Expected numeric coordinates")
+                if nlocs is not None and array.size != 3 * nlocs[i]:
+                    raise ValueError("Inconsistent atom count")
+                array.reshape(-1, 3)
+            except (KeyError, TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"Invalid LMDB frame {i}: {dst_path}") from exc
+
+
 def merge_lmdb(
     src_paths: list[str],
     dst_path: str,
@@ -4916,64 +5127,139 @@ def merge_lmdb(
     """
     import os
     import shutil
+    import stat
+    import tempfile
 
     # Validate every source before replacing or creating the destination. A
     # type-map validation failure must not destroy an existing dataset or
     # leave a partial output.
-    source_metadata: list[tuple[str, dict[str, Any]]] = []
-    for src_path in src_paths:
-        src_env = _open_lmdb(src_path)
-        try:
-            with src_env.begin() as txn:
-                source_metadata.append((src_path, _read_metadata(txn)))
-        finally:
-            _close_lmdb(src_path)
+    if not src_paths:
+        raise ValueError("At least one source LMDB is required")
+
+    def is_link(info: os.stat_result) -> bool:
+        return stat.S_ISLNK(info.st_mode) or (
+            os.name == "nt" and info.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+        )
+
+    target = Path(dst_path)
+    if os.path.lexists(target) and is_link(target.lstat()):
+        raise ValueError("LMDB destination must not be a link or overlap a source")
+    destination = target.resolve()
+    destination_stat = destination.stat() if destination.exists() else None
+    for source in map(Path, src_paths):
+        path = source.resolve(strict=True)
+        if (
+            path == destination
+            or path in destination.parents
+            or destination in path.parents
+        ):
+            raise ValueError(
+                f"LMDB source and destination overlap: {source} and {dst_path}"
+            )
+        # Walk each symlink hop: deleting an intermediate link also breaks the input.
+        absolute = source.absolute()
+        current = Path(absolute.anchor)
+        pending = list(reversed(absolute.parts[1:]))
+        while pending:
+            part = pending.pop()
+            current = current.parent if part == ".." else current / part
+            if destination_stat is not None and os.path.samestat(
+                current.stat(), destination_stat
+            ):
+                raise ValueError(
+                    f"LMDB source and destination overlap: {source} and {dst_path}"
+                )
+            info = current.lstat()
+            if is_link(info):
+                target = current.readlink()
+                current = (
+                    Path(target.anchor) if target.is_absolute() else current.parent
+                )
+                pending.extend(
+                    reversed(target.parts[1:] if target.is_absolute() else target.parts)
+                )
+    source_metadata = [(path, _read_metadata_of(path)) for path in src_paths]
+    parsed = [_parse_metadata(meta) for _, meta in source_metadata]
+    indexes = [
+        _StoredAvailability.from_metadata(meta, info[0])
+        for (_, meta), info in zip(source_metadata, parsed, strict=True)
+    ]
+    merged = _StoredAvailability.for_merge(indexes, sum(info[0] for info in parsed))
+
     merged_type_map = _validate_merge_type_maps(source_metadata)
 
-    if os.path.exists(dst_path):
-        shutil.rmtree(dst_path)
-    dst_env = lmdb.open(dst_path, map_size=map_size)
-    frame_idx = 0
-    fmt = "012d"
-    frame_nlocs: list[int] = []
-    frame_system_ids: list[int] = []
-    first_system_info: dict | None = None
-    sys_id_offset = 0
-    try:
-        for src_path, metadata in source_metadata:
-            (
-                frame_idx,
-                source_system_info,
-                sys_id_offset,
-            ) = _copy_lmdb_source(
-                src_path,
-                metadata,
-                dst_env,
-                fmt,
-                frame_idx,
-                frame_nlocs,
-                frame_system_ids,
-                sys_id_offset,
-            )
-            if first_system_info is None:
-                first_system_info = source_system_info
+    if destination.exists():
+        _validate_merge_destination(destination, check_records=False)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        staged = Path(tmp) / "merged"
+        dst_env = lmdb.open(str(staged), map_size=map_size)
+        frame_idx = 0
+        fmt = "012d"
+        frame_nlocs: list[int] = []
+        frame_system_ids: list[int] = []
+        first_system_info: dict | None = None
+        sys_id_offset = 0
+        try:
+            for (src_path, metadata), info, index in zip(
+                source_metadata, parsed, indexes, strict=True
+            ):
+                (
+                    frame_idx,
+                    source_system_info,
+                    sys_id_offset,
+                ) = _copy_lmdb_source(
+                    src_path,
+                    metadata,
+                    dst_env,
+                    fmt,
+                    frame_idx,
+                    frame_nlocs,
+                    frame_system_ids,
+                    sys_id_offset,
+                    info,
+                    index,
+                    merged,
+                )
+                if first_system_info is None:
+                    first_system_info = source_system_info
 
-        merged_meta = {
-            "nframes": frame_idx,
-            "frame_idx_fmt": fmt,
-            "system_info": first_system_info or {},
-            "frame_nlocs": frame_nlocs,
-            "frame_system_ids": frame_system_ids,
-        }
-        if merged_type_map is not None:
-            merged_meta["type_map"] = merged_type_map
-        with dst_env.begin(write=True) as transaction:
-            transaction.put(
-                b"__metadata__",
-                msgpack.packb(merged_meta, use_bin_type=True),
-            )
-    finally:
-        dst_env.close()
+            merged_meta = {
+                "nframes": frame_idx,
+                "frame_idx_fmt": fmt,
+                "system_info": first_system_info or {},
+                "frame_nlocs": frame_nlocs,
+                "frame_system_ids": frame_system_ids,
+            }
+            if merged is not None:
+                merged_meta["label_availability"] = merged.to_metadata(frame_idx)
+            if merged_type_map is not None:
+                merged_meta["type_map"] = merged_type_map
+            with dst_env.begin(write=True) as transaction:
+                transaction.put(
+                    b"__metadata__",
+                    msgpack.packb(merged_meta, use_bin_type=True),
+                )
+        finally:
+            dst_env.close()
+
+        if destination.exists():
+            _validate_merge_destination(destination, check_records=True)
+            backup = Path(tempfile.mkdtemp(dir=destination.parent))
+            original = backup / "original"
+            try:
+                destination.rename(original)
+            except OSError:
+                backup.rmdir()
+                raise
+            try:
+                staged.rename(destination)
+            except BaseException:
+                original.rename(destination)
+                backup.rmdir()
+                raise
+            shutil.rmtree(backup)
+        else:
+            staged.rename(destination)
 
     nloc_counts: dict[int, int] = {}
     for n in frame_nlocs:
