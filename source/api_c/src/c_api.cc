@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "c_api.h"
 
+#include <limits>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -898,8 +899,11 @@ void DP_DeepPotModelDeviCompute_variant(
     VALUETYPE* atomic_energy,
     VALUETYPE* atomic_virial,
     const VALUETYPE* charge_spin = nullptr) {
-  if (nframes > 1) {
-    throw std::runtime_error("nframes > 1 not supported yet");
+  if (nframes > 1 && uparam != nullptr) {
+  // Multi-frame evaluation with a DFT+U uparam input is not
+  // implemented; plain multi-frame calls keep working (model
+  // deviation needs them).
+  throw std::runtime_error("nframes > 1 with uparam is not supported yet");
   }
   // init C++ vectors from C arrays
   std::vector<VALUETYPE> coord_(coord, coord + natoms * 3);
@@ -1151,8 +1155,14 @@ void DP_DeepPotModelDeviComputeNList_variant(
     VALUETYPE* atomic_energy,
     VALUETYPE* atomic_virial,
     const VALUETYPE* charge_spin = nullptr) {
-  if (nframes > 1) {
-    throw std::runtime_error("nframes > 1 not supported yet");
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
+  if (nframes > 1 && uparam != nullptr) {
+  // Multi-frame evaluation with a DFT+U uparam input is not
+  // implemented; plain multi-frame calls keep working (model
+  // deviation needs them).
+  throw std::runtime_error("nframes > 1 with uparam is not supported yet");
   }
   // init C++ vectors from C arrays
   std::vector<VALUETYPE> coord_(coord, coord + natoms * 3);
@@ -1737,6 +1747,14 @@ const char* string_to_char(std::string& str) {
   char* buffer = new char[size + 1];
   std::copy(str.begin(), str.end(), buffer);
   buffer[size] = '\0';
+  return buffer;
+}
+const char* string_to_char_exact(const std::string& str) {
+  // copy from string to char* without any trimming
+  const std::string::size_type size = str.size();
+  char* buffer = new char[size + 1];
+  std::copy(str.begin(), str.end(), buffer);
+  buffer[size] = 0;
   return buffer;
 }
 
@@ -2519,6 +2537,9 @@ void DP_DeepPotModelDeviCompute2(DP_DeepPotModelDevi* dp,
                                  double* virial,
                                  double* atomic_energy,
                                  double* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviCompute_variant<double>(
       dp, nframes, natoms, coord, atype, cell, fparam, aparam, uparam, energy,
       force, virial, atomic_energy, atomic_virial);
@@ -2538,6 +2559,9 @@ void DP_DeepPotModelDeviComputef2(DP_DeepPotModelDevi* dp,
                                   float* virial,
                                   float* atomic_energy,
                                   float* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviCompute_variant<float>(
       dp, nframes, natoms, coord, atype, cell, fparam, aparam, uparam, energy,
       force, virial, atomic_energy, atomic_virial);
@@ -2638,6 +2662,9 @@ void DP_DeepPotModelDeviComputeNList2(DP_DeepPotModelDevi* dp,
                                       double* virial,
                                       double* atomic_energy,
                                       double* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviComputeNList_variant<double>(
       dp, nframes, natoms, coord, atype, cell, nghost, nlist, ago, fparam,
       aparam, uparam, energy, force, virial, atomic_energy, atomic_virial);
@@ -2685,6 +2712,9 @@ void DP_DeepPotModelDeviComputeNListf2(DP_DeepPotModelDevi* dp,
                                        float* virial,
                                        float* atomic_energy,
                                        float* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviComputeNList_variant<float>(
       dp, nframes, natoms, coord, atype, cell, nghost, nlist, ago, fparam,
       aparam, uparam, energy, force, virial, atomic_energy, atomic_virial);
@@ -2706,6 +2736,9 @@ void DP_DeepPotModelDeviCompute3(DP_DeepPotModelDevi* dp,
                                  double* virial,
                                  double* atomic_energy,
                                  double* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviCompute_variant<double>(
       dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy,
       force, virial, atomic_energy, atomic_virial, charge_spin);
@@ -2726,6 +2759,9 @@ void DP_DeepPotModelDeviComputef3(DP_DeepPotModelDevi* dp,
                                   float* virial,
                                   float* atomic_energy,
                                   float* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviCompute_variant<float>(
       dp, nframes, natoms, coord, atype, cell, fparam, uparam, aparam, energy,
       force, virial, atomic_energy, atomic_virial, charge_spin);
@@ -2749,6 +2785,9 @@ void DP_DeepPotModelDeviComputeNList3(DP_DeepPotModelDevi* dp,
                                       double* virial,
                                       double* atomic_energy,
                                       double* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviComputeNList_variant<double>(
       dp, nframes, natoms, coord, atype, cell, nghost, nlist, ago, fparam,
       aparam, uparam, energy, force, virial, atomic_energy, atomic_virial,
@@ -2773,6 +2812,9 @@ void DP_DeepPotModelDeviComputeNListf3(DP_DeepPotModelDevi* dp,
                                        float* virial,
                                        float* atomic_energy,
                                        float* atomic_virial) {
+  if (!validate_model_devi_nframes(dp, nframes)) {
+    return;
+  }
   DP_DeepPotModelDeviComputeNList_variant<float>(
       dp, nframes, natoms, coord, atype, cell, nghost, nlist, ago, fparam,
       aparam, uparam, energy, force, virial, atomic_energy, atomic_virial,
@@ -3454,7 +3496,8 @@ const char* DP_ReadFileToChar(const char* c_model) {
   std::string model(c_model);
   std::string file_content;
   deepmd::read_file_to_string(model, file_content);
-  return string_to_char(file_content);
+  // Preserve exact bytes — see issue #5620 for why trimming is wrong here.
+  return string_to_char_exact(file_content);
 }
 
 const char* DP_ReadFileToChar2(const char* c_model, int* size) {
@@ -3468,8 +3511,20 @@ const char* DP_ReadFileToChar2(const char* c_model, int* size) {
     *size = -error_message.size();
     return string_to_char(error_message);
   }
+  // Record the exact file size before any conversion.  We must use
+  // string_to_char_exact (not string_to_char) so that trailing
+  // whitespace is preserved and the returned buffer has exactly *size
+  // bytes; otherwise the C++ wrapper would reconstruct a string that
+  // over-reads the shorter allocation.  See issue #5620.
+  if (file_content.size() >
+      static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+    std::string error_message =
+        "File is too large to be read into a char buffer via this API";
+    *size = -static_cast<int>(error_message.size());
+    return string_to_char(error_message);
+  }
   *size = file_content.size();
-  return string_to_char(file_content);
+  return string_to_char_exact(file_content);
 }
 
 void DP_SelectByType(const int natoms,
