@@ -445,6 +445,10 @@ void PairDeepMD::compute(int eflag, int vflag) {
   int ago = neighbor->ago;
   if (do_compute_uparam) {
     make_uparam_from_compute(uparam);
+  } else if (do_fix_uparam) {
+    // Mirrors the fparam compute/fix branch above; without this the parsed
+    // `uparam_from_fix <fixid>` option never reached the model.
+    make_uparam_from_fix(uparam);
   }
   if (do_mlu_model) {
 #if DEEPMD_HAS_MLU_MODEL
