@@ -565,6 +565,7 @@ class DeepPot : public DeepBaseModel {
                const std::vector<VALUETYPE>& uparam = std::vector<VALUETYPE>(),
                const std::vector<VALUETYPE>& aparam = std::vector<VALUETYPE>(),
                const std::vector<double>& charge_spin = std::vector<double>());
+
   /** @} */
   /**
    * @brief Evaluate the energy, force and virial by using this DP.

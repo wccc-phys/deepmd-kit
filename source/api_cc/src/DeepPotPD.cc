@@ -378,8 +378,12 @@ void DeepPotPD::compute(ENERGYVTYPE& ener,
                         const InputNlist& lmp_list,
                         const int& ago,
                         const std::vector<VALUETYPE>& fparam,
+                        const std::vector<VALUETYPE>& uparam,
                         const std::vector<VALUETYPE>& aparam,
                         const bool atomic) {
+  // The Paddle backend has no DFT+U input support; uparam is accepted for
+  // interface alignment with the other backends and ignored.
+  (void)uparam;
   int natoms = atype.size();
   // select real atoms
   std::vector<VALUETYPE> dcoord, dforce, aparam_, datom_energy, datom_virial;
@@ -547,6 +551,7 @@ template void DeepPotPD::compute<double, std::vector<ENERGYTYPE>>(
     const InputNlist& lmp_list,
     const int& ago,
     const std::vector<double>& fparam,
+    const std::vector<double>& uparam,
     const std::vector<double>& aparam,
     const bool atomic);
 template void DeepPotPD::compute<float, std::vector<ENERGYTYPE>>(
@@ -562,6 +567,7 @@ template void DeepPotPD::compute<float, std::vector<ENERGYTYPE>>(
     const InputNlist& lmp_list,
     const int& ago,
     const std::vector<float>& fparam,
+    const std::vector<float>& uparam,
     const std::vector<float>& aparam,
     const bool atomic);
 // ENERGYVTYPE: std::vector<ENERGYTYPE> or ENERGYTYPE
@@ -575,8 +581,12 @@ void DeepPotPD::compute(ENERGYVTYPE& ener,
                         const std::vector<int>& atype,
                         const std::vector<VALUETYPE>& box,
                         const std::vector<VALUETYPE>& fparam,
+                        const std::vector<VALUETYPE>& uparam,
                         const std::vector<VALUETYPE>& aparam,
                         const bool atomic) {
+  // The Paddle backend has no DFT+U input support; uparam is accepted for
+  // interface alignment with the other backends and ignored.
+  (void)uparam;
   // select real atoms
   std::vector<VALUETYPE> coord_wrapped = coord;
   int natoms = atype.size();
@@ -659,6 +669,7 @@ template void DeepPotPD::compute<double, std::vector<ENERGYTYPE>>(
     const std::vector<int>& atype,
     const std::vector<double>& box,
     const std::vector<double>& fparam,
+    const std::vector<double>& uparam,
     const std::vector<double>& aparam,
     const bool atomic);
 
@@ -672,6 +683,7 @@ template void DeepPotPD::compute<float, std::vector<ENERGYTYPE>>(
     const std::vector<int>& atype,
     const std::vector<float>& box,
     const std::vector<float>& fparam,
+    const std::vector<float>& uparam,
     const std::vector<float>& aparam,
     const bool atomic);
 
@@ -717,10 +729,11 @@ void DeepPotPD::computew(std::vector<double>& ener,
                          const std::vector<int>& atype,
                          const std::vector<double>& box,
                          const std::vector<double>& fparam,
+                         const std::vector<double>& uparam,
                          const std::vector<double>& aparam,
                          const bool atomic) {
   compute(ener, force, virial, atom_energy, atom_virial, coord, atype, box,
-          fparam, aparam, atomic);
+          fparam, uparam, aparam, atomic);
 }
 void DeepPotPD::computew(std::vector<double>& ener,
                          std::vector<float>& force,
@@ -731,10 +744,11 @@ void DeepPotPD::computew(std::vector<double>& ener,
                          const std::vector<int>& atype,
                          const std::vector<float>& box,
                          const std::vector<float>& fparam,
+                         const std::vector<float>& uparam,
                          const std::vector<float>& aparam,
                          const bool atomic) {
   compute(ener, force, virial, atom_energy, atom_virial, coord, atype, box,
-          fparam, aparam, atomic);
+          fparam, uparam, aparam, atomic);
 }
 void DeepPotPD::computew(std::vector<double>& ener,
                          std::vector<double>& force,
@@ -748,10 +762,11 @@ void DeepPotPD::computew(std::vector<double>& ener,
                          const InputNlist& inlist,
                          const int& ago,
                          const std::vector<double>& fparam,
+                         const std::vector<double>& uparam,
                          const std::vector<double>& aparam,
                          const bool atomic) {
   compute(ener, force, virial, atom_energy, atom_virial, coord, atype, box,
-          nghost, inlist, ago, fparam, aparam, atomic);
+          nghost, inlist, ago, fparam, uparam, aparam, atomic);
 }
 void DeepPotPD::computew(std::vector<double>& ener,
                          std::vector<float>& force,
@@ -765,10 +780,11 @@ void DeepPotPD::computew(std::vector<double>& ener,
                          const InputNlist& inlist,
                          const int& ago,
                          const std::vector<float>& fparam,
+                         const std::vector<float>& uparam,
                          const std::vector<float>& aparam,
                          const bool atomic) {
   compute(ener, force, virial, atom_energy, atom_virial, coord, atype, box,
-          nghost, inlist, ago, fparam, aparam, atomic);
+          nghost, inlist, ago, fparam, uparam, aparam, atomic);
 }
 void DeepPotPD::computew_mixed_type(std::vector<double>& ener,
                                     std::vector<double>& force,
@@ -780,6 +796,7 @@ void DeepPotPD::computew_mixed_type(std::vector<double>& ener,
                                     const std::vector<int>& atype,
                                     const std::vector<double>& box,
                                     const std::vector<double>& fparam,
+                                    const std::vector<double>& uparam,
                                     const std::vector<double>& aparam,
                                     const bool atomic) {
   throw deepmd::deepmd_exception(
@@ -795,6 +812,7 @@ void DeepPotPD::computew_mixed_type(std::vector<double>& ener,
                                     const std::vector<int>& atype,
                                     const std::vector<float>& box,
                                     const std::vector<float>& fparam,
+                                    const std::vector<float>& uparam,
                                     const std::vector<float>& aparam,
                                     const bool atomic) {
   throw deepmd::deepmd_exception(
