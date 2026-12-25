@@ -197,9 +197,16 @@ class ModelWrapper(torch.nn.Module):
             "box": box,
             "do_atomic_virial": do_atomic_virial,
             "fparam": fparam,
-            "uparam": uparam,
             "aparam": aparam,
         }
+        # uparm is a DeePUV extension; models that predate it (plain and
+        # frozen legacy models) reject the keyword even when None, so only
+        # feed it to models that declare the accessor.
+        consumes_uparam = getattr(self.model[task_key], "get_dim_uparam", False)
+        if callable(consumes_uparam):
+            consumes_uparam = consumes_uparam() > 0
+        if consumes_uparam:
+            input_dict["uparm"] = uparam
         # Keep older scripted model signatures usable when this optional
         # input is absent; explicitly supplied values must still be forwarded.
         if charge_spin is not None:
@@ -262,13 +269,34 @@ class ModelWrapper(torch.nn.Module):
             for param, flag in zip(params, requires_grad, strict=True):
                 param.requires_grad_(flag)
 
+    def _strip_unused_kwargs(
+        self,
+        task_key: str,
+        input_dict: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Drop batch entries the target model does not accept.
+
+        uparm is a DeePUV extension: the data loaders always provide the
+        entry (None when the system carries no DFT+U labels), while plain and
+        frozen pre-uparam models reject the keyword even when None.
+        """
+        model = self.model[task_key]
+        if (
+            "uparm" in input_dict
+            and input_dict["uparm"] is None
+            and getattr(model, "get_dim_uparam", None) is None
+        ):
+            return {k: v for k, v in input_dict.items() if k != "uparm"}
+        return input_dict
+
     def _forward_without_loss(
         self,
         task_key: str,
         input_dict: dict[str, Any],
     ) -> Any:
         """Return predictions without constructing a loss."""
-        model_pred = self.model[task_key](**input_dict)
+        model_input = self._strip_unused_kwargs(task_key, input_dict)
+        model_pred = self.model[task_key](**model_input)
         if self.modifier is not None:
             modifier_pred = self.modifier(**input_dict)
             for key, value in modifier_pred.items():
