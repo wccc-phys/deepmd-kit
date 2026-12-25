@@ -585,7 +585,11 @@ class FullValidator:
             and bool(test_data.get("find_fparam", 0.0))
             else None,
             uparam=test_data["uparam"]
-            if self.model.get_dim_uparam() > 0
+            # `uparam` is a DeePUV extension; validation callers may hand in
+            # plain namespaces (e.g. the symm-virial tests) whose models
+            # predate the accessor.
+            if getattr(self.model, "get_dim_uparam", None) is not None
+            and self.model.get_dim_uparam() > 0
             and bool(test_data.get("find_uparam", 0.0))
             else None,
             aparam=test_data["aparam"] if self.model.get_dim_aparam() > 0 else None,
