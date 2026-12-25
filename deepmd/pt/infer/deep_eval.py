@@ -941,15 +941,24 @@ class DeepEval(DeepEvalBackend):
                 do_atomic_virial,
             )
         else:
+            # uparm is a DeePUV extension; scripted models frozen before it
+            # (and plain toy models) reject the keyword, so only pass it when
+            # the model declares the accessor and a value is present.
+            model_kwargs = {}
+            if (
+                uparam_input is not None
+                and getattr(model, "get_dim_uparam", None) is not None
+            ):
+                model_kwargs["uparm"] = uparm_input
             batch_output = model(
                 coord_input,
                 type_input,
                 box=box_input,
                 do_atomic_virial=do_atomic_virial,
                 fparam=fparam_input,
-                uparam=uparam_input,
                 aparam=aparam_input,
                 charge_spin=charge_spin_input,
+                **model_kwargs,
             )
             if isinstance(batch_output, tuple):
                 batch_output = batch_output[0]
