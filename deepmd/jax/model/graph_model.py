@@ -31,6 +31,7 @@ def forward_common_atomic_graph(
     edge_mask: jnp.ndarray,
     n_local: jnp.ndarray | None = None,
     fparam: jnp.ndarray | None = None,
+    uparam: jnp.ndarray | None = None,
     aparam: jnp.ndarray | None = None,
     comm_dict: dict | None = None,
     charge_spin: jnp.ndarray | None = None,
@@ -66,6 +67,9 @@ def forward_common_atomic_graph(
         their atomic energies are excluded from the reduction.
     fparam : jnp.ndarray, optional
         Frame parameters with shape (nf, Df).
+    uparam : jnp.ndarray, optional
+        Frame Hubbard-U parameters with shape (nf, Du). Not supported by
+        this backend; the dense flavor rejects it the same way.
     aparam : jnp.ndarray, optional
         Atomic parameters with shape (N, Da).
     comm_dict : dict, optional
@@ -90,6 +94,10 @@ def forward_common_atomic_graph(
     if comm_dict is not None:
         raise NotImplementedError(
             "JAX graph evaluation does not implement MPI exchange."
+        )
+    if uparam is not None:
+        raise NotImplementedError(
+            "uparam (DFT+U) is not supported by the JAX backend."
         )
     graph = NeighborGraph(
         n_node=n_node,
