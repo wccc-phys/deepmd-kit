@@ -120,9 +120,12 @@ class TF2SavedModelWrapper(tf.Module):
             if hasattr(self.model, "has_default_uparam")
             else False
         )
+        # Models without uparam serialize an empty tensor here (there is no
+        # scalar to store), so only read it when the flag says one exists.
         self.default_uparam = (
             self.model.get_default_uparam().numpy().item()
-            if hasattr(self.model, "get_default_uparam")
+            if self._has_default_uparam
+            and hasattr(self.model, "get_default_uparam")
             else None
         )
 
