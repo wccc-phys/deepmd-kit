@@ -825,8 +825,17 @@ class GeneralFitting(Fitting):
                 "fparam_inv_std": to_numpy_array(self.fparam_inv_std),
                 "aparam_avg": to_numpy_array(self.aparam_avg),
                 "aparam_inv_std": to_numpy_array(self.aparam_inv_std),
-                "uparam_avg": to_numpy_array(self.uparam_avg),
-                "uparam_inv_std": to_numpy_array(self.uparam_inv_std),
+                # `uparam` is a DeePUV extension; omit the statistics for
+                # fittings without it so that backends predating uparam
+                # (e.g. Paddle) deserialize plain models unchanged.
+                **(
+                    {
+                        "uparam_avg": to_numpy_array(self.uparam_avg),
+                        "uparam_inv_std": to_numpy_array(self.uparam_inv_std),
+                    }
+                    if self.uparam_avg is not None
+                    else {}
+                ),
             },
             "type_map": self.type_map,
             # "tot_ener_zero": self.tot_ener_zero ,
