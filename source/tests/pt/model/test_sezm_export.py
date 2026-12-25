@@ -77,10 +77,11 @@ def _eager_parallel_forward(
         edge_scatter_index,
         edge_mask,
         fparam,
+        uparam,
         aparam,
         charge_spin,
-    ) = comm_sample[:10]
-    comm_dict = dict(zip(_COMM_KEYS, comm_sample[10:18], strict=True))
+    ) = comm_sample[:11]
+    comm_dict = dict(zip(_COMM_KEYS, comm_sample[11:19], strict=True))
     eager_coord = coord.detach().clone().requires_grad_(True)
     return model.forward_common_lower(
         eager_coord,
@@ -90,6 +91,7 @@ def _eager_parallel_forward(
         edge_scatter_index,
         edge_mask,
         fparam=fparam,
+        uparam=uparam,
         aparam=aparam,
         comm_dict=comm_dict,
         extended_atype=extended_atype,
@@ -220,6 +222,7 @@ def _eager_forward(
         edge_scatter_index,
         edge_mask,
         fparam,
+        uparam,
         aparam,
         charge_spin,
     ) = sample_inputs
@@ -232,6 +235,7 @@ def _eager_forward(
         edge_scatter_index,
         edge_mask,
         fparam=fparam,
+        uparam=uparam,
         aparam=aparam,
         charge_spin=charge_spin,
     )
@@ -933,7 +937,7 @@ class TestSeZMFreezeGuards(_ClearDefaultDeviceTestCase):
         metadata = _collect_metadata(model, ["energy"])
         dynamic_shapes = _build_dynamic_shapes(sample_inputs)
 
-        self.assertEqual(len(sample_inputs), 9)
+        self.assertEqual(len(sample_inputs), 10)
         self.assertEqual(sample_inputs[-1].shape, (5, 2))
         self.assertEqual(len(dynamic_shapes), len(sample_inputs))
         self.assertEqual(metadata["dim_chg_spin"], 2)
