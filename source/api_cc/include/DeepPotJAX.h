@@ -138,7 +138,10 @@ class DeepPotJAX : public DeepPotBackend {
     has_default_chg_spin_ = true;
   };
 
-  int dim_uparam() const override { return 0; };
+  int dim_uparam() const override {
+    assert(inited);
+    return duparam_;
+  };
   bool has_default_uparam() const override { return false; };
 
   // forward to template class
@@ -297,8 +300,14 @@ class DeepPotJAX : public DeepPotBackend {
   // the number of types
   int ntypes;
   // the dimension of the frame parameter
+  // Whether the loaded export threads an uparam tensor through every call
+  // function: the TF2 (.savedmodeltf) export carries get_dim_uparam and a
+  // uparam argument (dim 0 for models without DFT+U), while the JAX
+  // (.savedmodel) export has no uparam slot at all.
+  bool uparam_input_{false};
   int dfparam;
   // the dimension of the atomic parameter
+  int duparam_{0};
   int daparam;
   // the dimension of charge/spin condition inputs
   int dchgspin;
