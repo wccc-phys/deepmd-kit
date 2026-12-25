@@ -70,6 +70,15 @@ class DPAtomicModel(BaseAtomicModel):
         self.rcut = self.descriptor.get_rcut()
         self.sel = self.descriptor.get_sel()
         self.fitting_net = fitting
+        # Capability flags resolved once, eagerly: the scripted forward must
+        # not probe the fitting (getattr on methods is not TorchScript-able)
+        # and plain third-party fittings may predate the DeePUV accessors.
+        self.fitting_consumes_uparam = (
+            getattr(fitting, "get_dim_uparam", None) is not None
+        )
+        self.fitting_needs_pair_geometry = bool(
+            getattr(fitting, "requires_pair_geometry", False)
+        )
         if hasattr(self.fitting_net, "reinit_exclude"):
             self.fitting_net.reinit_exclude(self.atom_exclude_types)
         super().init_out_stat()
@@ -279,34 +288,54 @@ class DPAtomicModel(BaseAtomicModel):
         )
         assert descriptor is not None
         # uparam is a DeePUV extension; fittings that predate it (and
-        # third-party subclasses) do not take the keyword.
-        fitting_kwargs = {}
-        if (
-            uparam is not None
-            and getattr(self.fitting_net, "get_dim_uparam", None) is not None
-        ):
-            fitting_kwargs["uparam"] = uparam
+        # third-party subclasses) do not take the keyword, so the branch stays
+        # on the eager capability flag to keep the chain TorchScript-scriptable.
+        fitting_uses_uparam = (
+            uparam is not None and self.fitting_consumes_uparam
+        )
+        # Fittings that declare the capability (mluv) additionally receive
+        # the neighbor list, the extended coordinates and the mapping, which
+        # ordinary fittings never see.
+        if self.fitting_needs_pair_geometry:
+            self.fitting_net.set_pair_geometry(nlist, extended_coord, mapping)
         if return_atomic_feature:
-            fit_ret = self.fitting_net(
+            if fitting_uses_uparam:
+                fit_ret = self.fitting_net(
+                    descriptor,
+                    atype,
+                    gr=rot_mat,
+                    g2=g2,
+                    h2=h2,
+                    fparam=fparam,
+                    uparam=uparam,
+                    aparam=aparam,
+                    return_atomic_feature=True,
+                )
+            else:
+                fit_ret = self.fitting_net(
+                    descriptor,
+                    atype,
+                    gr=rot_mat,
+                    g2=g2,
+                    h2=h2,
+                    fparam=fparam,
+                    aparam=aparam,
+                    return_atomic_feature=True,
+                )
+            fit_ret["descriptor"] = descriptor
+            return fit_ret
+        if fitting_uses_uparam:
+            return self.fitting_net(
                 descriptor,
                 atype,
                 gr=rot_mat,
                 g2=g2,
                 h2=h2,
                 fparam=fparam,
+                uparam=uparam,
                 aparam=aparam,
-                return_atomic_feature=True,
-                **fitting_kwargs,
             )
-            fit_ret["descriptor"] = descriptor
-            return fit_ret
-        # Fittings that declare the capability (mluv) additionally receive
-        # the neighbor list, the extended coordinates and the mapping, which
-        # ordinary fittings never see. The flag and the setter exist on every
-        # fitting (no-op stub), so the chain stays scriptable for all types.
-        if getattr(self.fitting_net, "requires_pair_geometry", False):
-            self.fitting_net.set_pair_geometry(nlist, extended_coord, mapping)
-        fit_ret = self.fitting_net(
+        return self.fitting_net(
             descriptor,
             atype,
             gr=rot_mat,
@@ -314,9 +343,7 @@ class DPAtomicModel(BaseAtomicModel):
             h2=h2,
             fparam=fparam,
             aparam=aparam,
-            **fitting_kwargs,
         )
-        return fit_ret
 
     def has_embedding(self) -> bool:
         """A standard descriptor-fitting atomic model supports embeddings."""
