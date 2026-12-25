@@ -194,7 +194,7 @@ TYPED_TEST(TestInferDeepPotDpa4cLongRangePtExpt, standalone_explicit) {
   double ener;
   std::vector<VALUETYPE> force, virial;
   this->dp.compute(ener, force, virial, this->coord, this->atype,
-                   std::vector<VALUETYPE>(), {}, {}, {},
+                   std::vector<VALUETYPE>(), std::vector<VALUETYPE>{}, std::vector<VALUETYPE>{}, std::vector<VALUETYPE>{},
                    this->charge_spin_explicit);
   this->ref_explicit.check(ener, force, virial, epsilon);
 }
@@ -223,7 +223,7 @@ TYPED_TEST(TestInferDeepPotDpa4cLongRangePtExpt, dpa4_graph_lower) {
   double ener;
   std::vector<VALUETYPE> force, virial;
   model.compute(ener, force, virial, this->coord, this->atype,
-                std::vector<VALUETYPE>(), {}, {}, {},
+                std::vector<VALUETYPE>(), std::vector<VALUETYPE>{}, std::vector<VALUETYPE>{}, std::vector<VALUETYPE>{},
                 this->charge_spin_explicit);
   expected.check(ener, force, virial, epsilon);
   this->compute_lmp(model, ener, force, virial, this->charge_spin_explicit);

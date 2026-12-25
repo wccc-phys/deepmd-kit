@@ -169,7 +169,8 @@ TYPED_TEST(TestInferDeepPotChgSpinPt, cpu_build_nlist_explicit) {
 
   double ener;
   std::vector<VALUETYPE> force, virial;
-  dp.compute(ener, force, virial, coord, atype, box, {}, {}, {}, charge_spin);
+  dp.compute(ener, force, virial, coord, atype, box, std::vector<VALUETYPE>{},
+             std::vector<VALUETYPE>{}, std::vector<VALUETYPE>{}, charge_spin);
 
   EXPECT_EQ(force.size(), static_cast<size_t>(natoms * 3));
   EXPECT_EQ(virial.size(), 9u);
