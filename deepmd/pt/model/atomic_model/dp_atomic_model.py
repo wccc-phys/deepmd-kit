@@ -278,6 +278,14 @@ class DPAtomicModel(BaseAtomicModel):
             charge_spin=charge_spin if self.add_chg_spin_ebd else None,
         )
         assert descriptor is not None
+        # uparam is a DeePUV extension; fittings that predate it (and
+        # third-party subclasses) do not take the keyword.
+        fitting_kwargs = {}
+        if (
+            uparam is not None
+            and getattr(self.fitting_net, "get_dim_uparam", None) is not None
+        ):
+            fitting_kwargs["uparam"] = uparam
         if return_atomic_feature:
             fit_ret = self.fitting_net(
                 descriptor,
@@ -286,9 +294,9 @@ class DPAtomicModel(BaseAtomicModel):
                 g2=g2,
                 h2=h2,
                 fparam=fparam,
-                uparam=uparam,
                 aparam=aparam,
                 return_atomic_feature=True,
+                **fitting_kwargs,
             )
             fit_ret["descriptor"] = descriptor
             return fit_ret
@@ -296,7 +304,7 @@ class DPAtomicModel(BaseAtomicModel):
         # the neighbor list, the extended coordinates and the mapping, which
         # ordinary fittings never see. The flag and the setter exist on every
         # fitting (no-op stub), so the chain stays scriptable for all types.
-        if self.fitting_net.requires_pair_geometry:
+        if getattr(self.fitting_net, "requires_pair_geometry", False):
             self.fitting_net.set_pair_geometry(nlist, extended_coord, mapping)
         fit_ret = self.fitting_net(
             descriptor,
@@ -305,8 +313,8 @@ class DPAtomicModel(BaseAtomicModel):
             g2=g2,
             h2=h2,
             fparam=fparam,
-            uparam=uparam,
             aparam=aparam,
+            **fitting_kwargs,
         )
         return fit_ret
 
