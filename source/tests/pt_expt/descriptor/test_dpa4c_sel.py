@@ -34,7 +34,8 @@ def test_capacity_argument(sel, expected):
 
 def test_default_capacity_argument():
     """The input default is no capacity."""
-    assert _args()["sel"] is None
+    # the default is not injected into normalized output: absence == None
+    assert _args().get("sel") is None
 
 
 @pytest.mark.parametrize("sel, expected", [(80, [80]), ([72], [72])])

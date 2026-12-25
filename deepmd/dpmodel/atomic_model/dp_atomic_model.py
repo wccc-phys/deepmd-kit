@@ -579,6 +579,11 @@ class DPAtomicModel(BaseAtomicModel):
         vacuum_kwargs = {}
         if self.fitting_net.needs_vacuum_descriptor():
             vacuum_kwargs["vacuum_descriptor"] = self.vacuum_descriptor()
+        # `uparam` is a DeePUV extension; fittings that predate it (and
+        # third-party subclasses) do not take the keyword.
+        fitting_kwargs = dict(vacuum_kwargs)
+        if getattr(self.fitting_net, "get_dim_uparam", None) is not None:
+            fitting_kwargs["uparam"] = uparam
         ret = self.fitting_net(
             descriptor,
             atype,
@@ -586,9 +591,8 @@ class DPAtomicModel(BaseAtomicModel):
             g2=g2,
             h2=h2,
             fparam=fparam,
-            uparam=uparam,
             aparam=aparam,
-            **vacuum_kwargs,
+            **fitting_kwargs,
         )
         return ret
 

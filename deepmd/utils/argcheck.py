@@ -483,7 +483,6 @@ def descrpt_dpa4c_args() -> list[Argument]:
             "sel",
             [int, list[int], str],
             optional=True,
-            default=None,
             doc=(
                 "Neighbor capacity of the dense (neighbor-list) path, as one "
                 "number. The default keeps every neighbor within `rcut`: the "

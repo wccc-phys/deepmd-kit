@@ -12,6 +12,8 @@ Paddle backend.  These tests pin the three rejection points:
 Ordinary (``uparam``-free) model configs must remain accepted.
 """
 
+import re
+
 import numpy as np
 import pytest
 
@@ -65,7 +67,7 @@ def _uparam_config(fitting_overrides: dict) -> dict:
     ids=["default_uparam", "numb_uparam", "mlu", "mluv"],
 )
 def test_get_model_rejects_uparam_fitting(overrides: dict) -> None:
-    with pytest.raises(NotImplementedError, match=MSG):
+    with pytest.raises(NotImplementedError, match=re.escape(MSG)):
         get_model(_uparam_config(overrides))
 
 
@@ -75,12 +77,12 @@ def test_reject_uparam_multitask() -> None:
         "clean": _base_config(),
         "dirty": _uparam_config({"default_uparam": 0.5}),
     }
-    with pytest.raises(NotImplementedError, match=MSG):
+    with pytest.raises(NotImplementedError, match=re.escape(MSG)):
         reject_uparam(data)
 
 
 def test_get_single_model_rejects_uparam() -> None:
-    with pytest.raises(NotImplementedError, match=MSG):
+    with pytest.raises(NotImplementedError, match=re.escape(MSG)):
         get_single_model(_uparam_config({"default_uparam": 1.0}))
 
 
@@ -91,9 +93,9 @@ def test_get_model_accepts_ordinary_config() -> None:
 
 def test_deepeval_rejects_uparam() -> None:
     # The guard fires before any model access, so a bare instance suffices.
-    deep_eval = DeepEval.__new__(DeepEval)
+    deep_eval = DeepEval.__new__(DeepEval, "unused.pb")
     deep_eval.auto_batch_size = None
-    with pytest.raises(NotImplementedError, match=MSG):
+    with pytest.raises(NotImplementedError, match=re.escape(MSG)):
         deep_eval.eval(
             np.zeros((2, 3)),
             None,

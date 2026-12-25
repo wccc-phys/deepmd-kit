@@ -78,17 +78,18 @@ def convert_backend(
     inp_hook = inp_backend.serialize_hook
     out_hook = out_backend.deserialize_hook
     data = inp_hook(INPUT)
-    # fparam/uparam models are only supported for TF <-> PT conversion
-    if _has_uparam(data.get("model", {})) or _has_fparam(data.get("model", {})):
+    # uparam models are only supported for TF <-> PT conversion. Plain
+    # fparam models convert between every backend pair, as upstream.
+    if _has_uparam(data.get("model", {})):
         if inp_backend.name not in ("PyTorch", "TensorFlow"):
             raise ValueError(
-                f"Models with uparam or fparam from '{inp_backend.name}' backend cannot be "
-                "converted. Only PyTorch and TensorFlow backends support uparam or fparam."
+                f"Models with uparam from '{inp_backend.name}' backend cannot be "
+                "converted. Only PyTorch and TensorFlow backends support uparam."
             )
         if out_backend.name not in ("PyTorch", "TensorFlow"):
             raise ValueError(
-                f"Models with uparam or fparam cannot be converted to '{out_backend.name}' "
-                "backend. Only PyTorch and TensorFlow backends support uparam or fparam."
+                f"Models with uparam cannot be converted to '{out_backend.name}' "
+                "backend. Only PyTorch and TensorFlow backends support uparam."
             )
     # Forward atomic_virial to pt_expt deserialize_to_file if applicable;
     # warn and skip the flag for backends that don't accept it so that

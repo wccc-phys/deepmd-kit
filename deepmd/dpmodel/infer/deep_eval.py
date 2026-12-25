@@ -305,12 +305,16 @@ class DeepEval(DeepEvalBackend):
             # receives the spins belonging to its coordinate frames.
             model_kwargs["spin"] = spin.reshape(numb_test, natoms, 3)
         request_defs = self._get_request_defs(atomic)
+        # `uparam` is a DeePUV extension of the batched-call contract; only
+        # forward it for models that consume it so patched or wrapped
+        # `_eval_model` callables keep the upstream positional signature.
+        if uparam is not None:
+            model_kwargs["uparam"] = uparam
         out = self._eval_func(self._eval_model, numb_test, natoms)(
             coords,
             cells,
             atom_types,
             fparam,
-            uparam,
             aparam,
             request_defs,
             **model_kwargs,
@@ -417,9 +421,9 @@ class DeepEval(DeepEvalBackend):
         cells: Array | None,
         atom_types: Array,
         fparam: Array | None,
-        uparam: Array | None,
         aparam: Array | None,
         request_defs: list[OutputVariableDef],
+        uparam: Array | None = None,
         **model_kwargs: Any,
     ) -> dict[str, Array]:
         model = self.dp

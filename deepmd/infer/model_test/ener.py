@@ -476,9 +476,14 @@ class EnerTester(ModelTester):
             if dp.get_dim_fparam() > 0 and test_data["find_fparam"] != 0.0
             else None
         )
+        # `get_dim_uparam` is a DeePUV extension of the evaluator protocol;
+        # wrappers that predate it (and third-party subclasses) lack it.
+        get_dim_uparam = getattr(dp, "get_dim_uparam", None)
         uparam = (
             test_data["uparam"]
-            if dp.get_dim_uparam() > 0 and test_data["find_uparam"] != 0.0
+            if get_dim_uparam is not None
+            and get_dim_uparam() > 0
+            and test_data.get("find_uparam", 0.0) != 0.0
             else None
         )
         aparam = test_data["aparam"] if dp.get_dim_aparam() > 0 else None

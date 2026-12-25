@@ -578,7 +578,7 @@ def _resolve_auto_neuron(
     *,
     dim_descrpt: int,
     numb_fparam: int,
-    numb_uparam: int,
+    numb_uparam: int = 0,
     numb_aparam: int,
     dim_case_embd: int,
     case_film_embd: bool,

@@ -357,9 +357,13 @@ class DeepEvalBackend(ABC):
     def get_dim_fparam(self) -> int:
         """Get the number (dimension) of frame parameters of this DP."""
 
-    @abstractmethod
     def get_dim_uparam(self) -> int:
-        """Get the number (dimension) of DFT+U parameters of this DP."""
+        """Get the number (dimension) of DFT+U parameters of this DP.
+
+        Not abstract: backends and wrappers that predate DFT+U (and
+        third-party subclasses) must stay instantiable and report 0.
+        """
+        return 0
 
     def get_uparam_mode(self) -> str:
         """Get the mode of DFT+U parameters ('frame', 'atomic', or 'orbital')."""
