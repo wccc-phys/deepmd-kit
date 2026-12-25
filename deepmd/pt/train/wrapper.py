@@ -199,14 +199,14 @@ class ModelWrapper(torch.nn.Module):
             "fparam": fparam,
             "aparam": aparam,
         }
-        # uparm is a DeePUV extension; models that predate it (plain and
+        # uparam is a DeePUV extension; models that predate it (plain and
         # frozen legacy models) reject the keyword even when None, so only
         # feed it to models that declare the accessor.
         consumes_uparam = getattr(self.model[task_key], "get_dim_uparam", False)
         if callable(consumes_uparam):
             consumes_uparam = consumes_uparam() > 0
         if consumes_uparam:
-            input_dict["uparm"] = uparam
+            input_dict["uparam"] = uparam
         # Keep older scripted model signatures usable when this optional
         # input is absent; explicitly supplied values must still be forwarded.
         if charge_spin is not None:
@@ -276,17 +276,17 @@ class ModelWrapper(torch.nn.Module):
     ) -> dict[str, Any]:
         """Drop batch entries the target model does not accept.
 
-        uparm is a DeePUV extension: the data loaders always provide the
+        uparam is a DeePUV extension: the data loaders always provide the
         entry (None when the system carries no DFT+U labels), while plain and
         frozen pre-uparam models reject the keyword even when None.
         """
         model = self.model[task_key]
         if (
-            "uparm" in input_dict
-            and input_dict["uparm"] is None
+            "uparam" in input_dict
+            and input_dict["uparam"] is None
             and getattr(model, "get_dim_uparam", None) is None
         ):
-            return {k: v for k, v in input_dict.items() if k != "uparm"}
+            return {k: v for k, v in input_dict.items() if k != "uparam"}
         return input_dict
 
     def _forward_without_loss(

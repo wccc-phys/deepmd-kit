@@ -941,7 +941,7 @@ class DeepEval(DeepEvalBackend):
                 do_atomic_virial,
             )
         else:
-            # uparm is a DeePUV extension; scripted models frozen before it
+            # uparam is a DeePUV extension; scripted models frozen before it
             # (and plain toy models) reject the keyword, so only pass it when
             # the model declares the accessor and a value is present.
             model_kwargs = {}
@@ -949,7 +949,7 @@ class DeepEval(DeepEvalBackend):
                 uparam_input is not None
                 and getattr(model, "get_dim_uparam", None) is not None
             ):
-                model_kwargs["uparm"] = uparm_input
+                model_kwargs["uparam"] = uparam_input
             batch_output = model(
                 coord_input,
                 type_input,
