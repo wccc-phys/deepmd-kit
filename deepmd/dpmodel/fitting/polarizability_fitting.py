@@ -159,6 +159,7 @@ class PolarFitting(GeneralFitting):
         seed: int | list[int] | None = None,
         default_fparam: list[float] | None = None,
         default_uparam: float | None = None,
+        uparam_mode: str = "frame",
     ) -> None:
         if tot_ener_zero:
             raise NotImplementedError("tot_ener_zero is not implemented")
@@ -210,6 +211,7 @@ class PolarFitting(GeneralFitting):
             seed=seed,
             default_fparam=default_fparam,
             default_uparam=default_uparam,
+            uparam_mode=uparam_mode,
         )
 
     def _net_out_dim(self) -> int:

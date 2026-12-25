@@ -57,6 +57,7 @@ class DOSFittingNet(InvarFitting):
         type_map: list[str] | None = None,
         default_fparam: list | None = None,
         default_uparam: float | None = None,
+        uparam_mode: str = "frame",
     ) -> None:
         if bias_dos is not None:
             self.bias_dos = bias_dos
@@ -87,6 +88,7 @@ class DOSFittingNet(InvarFitting):
             type_map=type_map,
             default_fparam=default_fparam,
             default_uparam=default_uparam,
+            uparam_mode=uparam_mode,
         )
 
     def output_def(self) -> FittingOutputDef:

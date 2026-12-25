@@ -98,6 +98,7 @@ class PropertyFittingNet(InvarFitting):
         type_map: list[str] | None = None,
         default_fparam: list | None = None,
         default_uparam: float | None = None,
+        uparam_mode: str = "frame",
         distinguish_types: bool = True,
         # not used
         seed: int | None = None,
@@ -127,6 +128,7 @@ class PropertyFittingNet(InvarFitting):
             type_map=type_map,
             default_fparam=default_fparam,
             default_uparam=default_uparam,
+            uparam_mode=uparam_mode,
         )
 
     def output_def(self) -> FittingOutputDef:
