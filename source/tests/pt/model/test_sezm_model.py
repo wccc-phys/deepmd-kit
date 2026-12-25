@@ -2143,6 +2143,7 @@ class TestSeZMNativeSpinModel(unittest.TestCase):
             None,
             None,
             None,
+            None,
         )
         traced = model.forward_common_lower_exportable(*edge_inputs)
         model_ret = traced(*edge_inputs)
