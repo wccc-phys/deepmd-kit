@@ -62,7 +62,9 @@ def test_serialize_payload() -> None:
     data = fit.serialize()
     assert data["type"] == "mlu"
     assert data["intensive"] is False
-    assert data["numb_uparam"] == 0
+    # plain fittings omit the uparam config from the payload entirely; the
+    # default stays zero when the key is absent
+    assert data.get("numb_uparam", 0) == 0
     assert data["task_dim"] == 1
     assert data["distinguish_types"] is True
     # var_name is fixed to "uparam" and dropped from the payload
