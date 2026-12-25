@@ -236,10 +236,10 @@ TYPED_TEST(TestInferNativeSpinDpa4cPtExpt, an_installed_state_is_the_fallback) {
   std::vector<VALUETYPE> force, force_mag, virial;
 
   this->dp.compute(before, force, force_mag, virial, this->coord, this->spin,
-                   this->atype, this->box, this->fparam, this->aparam);
+                   this->atype, this->box, this->fparam, {}, this->aparam);
   this->dp.set_charge_spin(this->charge_spin_other);
   this->dp.compute(after, force, force_mag, virial, this->coord, this->spin,
-                   this->atype, this->box, this->fparam, this->aparam);
+                   this->atype, this->box, this->fparam, {}, this->aparam);
 
   EXPECT_LT(fabs(before - this->expected_e_frame0), EPSILON);
   EXPECT_LT(fabs(after - this->expected_e_other_state), EPSILON);

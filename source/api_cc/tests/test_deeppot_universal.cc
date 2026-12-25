@@ -1265,7 +1265,7 @@ void check_fparam_compute_simple(deepmd::DeepPot& dp,
   double energy = 0.0;
   std::vector<ValueType> force;
   std::vector<ValueType> virial;
-  dp.compute(energy, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(energy, force, virial, coord, atype, box, fparam, {}, aparam);
 
   expect_reference(energy, force, virial, ref, tol);
 }
@@ -1290,7 +1290,7 @@ void check_fparam_compute_atomic(deepmd::DeepPot& dp,
   std::vector<ValueType> atomic_energy;
   std::vector<ValueType> atomic_virial;
   dp.compute(energy, force, virial, atomic_energy, atomic_virial, coord, atype,
-             box, fparam, aparam);
+             box, fparam, {}, aparam);
 
   expect_atomic_reference(energy, force, virial, atomic_energy, atomic_virial,
                           ref, tol);
@@ -1338,7 +1338,7 @@ void check_fparam_lmp_nlist(deepmd::DeepPot& dp,
       std::vector<ValueType> atomic_virial_all(nall * 9, 0.0);
       dp.compute(energy, force_all, virial, atomic_energy_all,
                  atomic_virial_all, coord_cpy, atype_cpy, box, nall - nloc,
-                 inlist, ago, fparam, aparam);
+                 inlist, ago, fparam, {}, aparam);
 
       std::vector<ValueType> force, atomic_energy, atomic_virial;
       _fold_back<ValueType>(force, force_all, mapping, nloc, nall, 3);
@@ -1350,7 +1350,7 @@ void check_fparam_lmp_nlist(deepmd::DeepPot& dp,
                               atomic_virial, ref, tol);
     } else {
       dp.compute(energy, force_all, virial, coord_cpy, atype_cpy, box,
-                 nall - nloc, inlist, ago, fparam, aparam);
+                 nall - nloc, inlist, ago, fparam, {}, aparam);
 
       std::vector<ValueType> force;
       _fold_back<ValueType>(force, force_all, mapping, nloc, nall, 3);
@@ -2039,12 +2039,12 @@ TEST_P(FParamAParamDeepPotTest, JAXBroadcastsSingleFrameAParam) {
   const std::vector<double>& aparam = deepmd_test::aparam_value();
 
   std::vector<double> energy, force, virial;
-  dp.compute(energy, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(energy, force, virial, coord, atype, box, fparam, {}, aparam);
   expect_reference_frames(energy, force, virial, *ref, GetParam().double_tol,
                           nframes);
 
   const std::vector<double> short_aparam(aparam.begin(), aparam.end() - 1);
-  EXPECT_THROW(dp.compute(energy, force, virial, coord, atype, box, fparam,
+  EXPECT_THROW(dp.compute(energy, force, virial, coord, atype, box, fparam, {},
                           short_aparam),
                deepmd::deepmd_exception);
 }
@@ -2067,7 +2067,7 @@ TEST_P(FParamAParamDeepPotTest, JAXZeroesReusedOutputsWithoutRealAtoms) {
   std::vector<double> atomic_energy(natoms, 42.0);
   std::vector<double> atomic_virial(natoms * 9, 42.0);
   dp.compute(energy, force, virial, atomic_energy, atomic_virial, coord, atype,
-             box, deepmd_test::fparam_value(), deepmd_test::aparam_value());
+             box, deepmd_test::fparam_value(), {}, deepmd_test::aparam_value());
 
   // Check the sizes first so the loop below cannot pass on cleared buffers.
   ASSERT_EQ(energy.size(), 1u);
@@ -2101,7 +2101,7 @@ TEST_P(FParamAParamDeepPotTest, JAXGrowsSmallNallPadding) {
   double energy = 0.0;
   std::vector<double> force, virial;
   dp.compute(energy, force, virial, deepmd_test::deeppot_coord(), atype,
-             std::vector<double>{}, 0, inlist, 0, deepmd_test::fparam_value(),
+             std::vector<double>{}, 0, inlist, 0, deepmd_test::fparam_value(), {},
              deepmd_test::aparam_value());
 
   // Same nloc with ghost atoms: growing the small cached padding used to loop
@@ -2280,7 +2280,7 @@ TEST_P(DefaultFParamDeepPotTest, JAXBroadcastsFParamAcrossFrames) {
     const std::vector<double> expected_virial =
         deepmd_test::total_virial(*expected_ref);
     std::vector<double> energy, force, virial;
-    dp.compute(energy, force, virial, coord, atype, box, fparam, aparam);
+    dp.compute(energy, force, virial, coord, atype, box, fparam, {}, aparam);
 
     ASSERT_EQ(energy.size(), static_cast<size_t>(nframes));
     ASSERT_EQ(force.size(), expected_ref->force.size() * nframes);
@@ -2315,7 +2315,7 @@ TEST_P(DefaultFParamDeepPotTest, JAXRejectsInvalidFParamSize) {
   std::vector<double> force, virial;
 
   EXPECT_THROW(dp.compute(energy, force, virial, coord, atype, box,
-                          invalid_fparam, aparam),
+                          invalid_fparam, {}, aparam),
                deepmd::deepmd_exception);
 }
 

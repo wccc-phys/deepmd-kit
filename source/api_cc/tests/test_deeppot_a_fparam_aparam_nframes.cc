@@ -168,7 +168,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_build_nlist) {
   deepmd::DeepPot& dp = this->dp;
   std::vector<double> ener;
   std::vector<VALUETYPE> force, virial;
-  dp.compute(ener, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(ener, force, virial, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(ener.size(), nframes);
   EXPECT_EQ(force.size(), nframes * natoms * 3);
@@ -203,7 +203,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_build_nlist_atomic) {
   std::vector<double> ener;
   std::vector<VALUETYPE> force, virial, atom_ener, atom_vir;
   dp.compute(ener, force, virial, atom_ener, atom_vir, coord, atype, box,
-             fparam, aparam);
+             fparam, {}, aparam);
 
   EXPECT_EQ(ener.size(), nframes);
   EXPECT_EQ(force.size(), nframes * natoms * 3);
@@ -267,7 +267,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_lmp_nlist) {
   std::vector<double> ener;
   std::vector<VALUETYPE> force_, virial;
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
@@ -289,7 +289,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_lmp_nlist) {
   std::fill(force_.begin(), force_.end(), 0.0);
   std::fill(virial.begin(), virial.end(), 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 1, fparam, aparam);
+             inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
   EXPECT_EQ(ener.size(), nframes);
@@ -347,7 +347,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_lmp_nlist_atomic) {
   std::vector<VALUETYPE> force_, atom_ener_, atom_vir_, virial;
   std::vector<VALUETYPE> force, atom_ener, atom_vir;
   dp.compute(ener, force_, virial, atom_ener_, atom_vir_, coord_cpy2, atype_cpy,
-             box, nall - nloc, inlist, 0, fparam, aparam);
+             box, nall - nloc, inlist, 0, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
   _fold_back<VALUETYPE>(atom_ener, atom_ener_, mapping, nloc, nall, 1, nframes);
   _fold_back<VALUETYPE>(atom_vir, atom_vir_, mapping, nloc, nall, 9, nframes);
@@ -380,7 +380,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_lmp_nlist_atomic) {
   std::fill(atom_ener_.begin(), atom_ener_.end(), 0.0);
   std::fill(atom_vir_.begin(), atom_vir_.end(), 0.0);
   dp.compute(ener, force_, virial, atom_ener_, atom_vir_, coord_cpy2, atype_cpy,
-             box, nall - nloc, inlist, 1, fparam, aparam);
+             box, nall - nloc, inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
   _fold_back<VALUETYPE>(atom_ener, atom_ener_, mapping, nloc, nall, 1, nframes);
   _fold_back<VALUETYPE>(atom_vir, atom_vir_, mapping, nloc, nall, 9, nframes);
@@ -447,7 +447,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_lmp_nlist_2rc) {
   std::vector<double> ener;
   std::vector<VALUETYPE> force_(nall * 3, 0.0), virial(nframes * 9, 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
@@ -469,7 +469,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_lmp_nlist_2rc) {
   std::fill(force_.begin(), force_.end(), 0.0);
   std::fill(virial.begin(), virial.end(), 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 1, fparam, aparam);
+             inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
   EXPECT_EQ(ener.size(), nframes);
@@ -552,7 +552,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames, cpu_lmp_nlist_type_sel) {
   std::vector<double> ener;
   std::vector<VALUETYPE> force_(nall * 3, 0.0), virial(nframes * 9, 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   // fold back
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
@@ -638,7 +638,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFrames,
   std::vector<VALUETYPE> force_(nall * 3, 0.0), virial(nframes * 9, 0.0),
       atomic_energy, atomic_virial;
   dp.compute(ener, force_, virial, atomic_energy, atomic_virial, coord_cpy2,
-             atype_cpy, box, nall - nloc, inlist, 0, fparam, aparam);
+             atype_cpy, box, nall - nloc, inlist, 0, fparam, {}, aparam);
   // fold back
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
@@ -812,7 +812,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam, cpu_build_nlist) {
   deepmd::DeepPot& dp = this->dp;
   std::vector<double> ener;
   std::vector<VALUETYPE> force, virial;
-  dp.compute(ener, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(ener, force, virial, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(ener.size(), nframes);
   EXPECT_EQ(force.size(), nframes * natoms * 3);
@@ -848,7 +848,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam,
   std::vector<double> ener;
   std::vector<VALUETYPE> force, virial, atom_ener, atom_vir;
   dp.compute(ener, force, virial, atom_ener, atom_vir, coord, atype, box,
-             fparam, aparam);
+             fparam, {}, aparam);
 
   EXPECT_EQ(ener.size(), nframes);
   EXPECT_EQ(force.size(), nframes * natoms * 3);
@@ -912,7 +912,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam, cpu_lmp_nlist) {
   std::vector<double> ener;
   std::vector<VALUETYPE> force_, virial;
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
@@ -934,7 +934,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam, cpu_lmp_nlist) {
   std::fill(force_.begin(), force_.end(), 0.0);
   std::fill(virial.begin(), virial.end(), 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 1, fparam, aparam);
+             inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
   EXPECT_EQ(ener.size(), nframes);
@@ -993,7 +993,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam,
   std::vector<VALUETYPE> force_, atom_ener_, atom_vir_, virial;
   std::vector<VALUETYPE> force, atom_ener, atom_vir;
   dp.compute(ener, force_, virial, atom_ener_, atom_vir_, coord_cpy2, atype_cpy,
-             box, nall - nloc, inlist, 0, fparam, aparam);
+             box, nall - nloc, inlist, 0, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
   _fold_back<VALUETYPE>(atom_ener, atom_ener_, mapping, nloc, nall, 1, nframes);
   _fold_back<VALUETYPE>(atom_vir, atom_vir_, mapping, nloc, nall, 9, nframes);
@@ -1026,7 +1026,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam,
   std::fill(atom_ener_.begin(), atom_ener_.end(), 0.0);
   std::fill(atom_vir_.begin(), atom_vir_.end(), 0.0);
   dp.compute(ener, force_, virial, atom_ener_, atom_vir_, coord_cpy2, atype_cpy,
-             box, nall - nloc, inlist, 1, fparam, aparam);
+             box, nall - nloc, inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
   _fold_back<VALUETYPE>(atom_ener, atom_ener_, mapping, nloc, nall, 1, nframes);
   _fold_back<VALUETYPE>(atom_vir, atom_vir_, mapping, nloc, nall, 9, nframes);
@@ -1093,7 +1093,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam, cpu_lmp_nlist_2rc) {
   std::vector<double> ener;
   std::vector<VALUETYPE> force_(nall * 3, 0.0), virial(nframes * 9, 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
@@ -1115,7 +1115,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam, cpu_lmp_nlist_2rc) {
   std::fill(force_.begin(), force_.end(), 0.0);
   std::fill(virial.begin(), virial.end(), 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 1, fparam, aparam);
+             inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
 
   EXPECT_EQ(ener.size(), nframes);
@@ -1198,7 +1198,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam,
   std::vector<double> ener;
   std::vector<VALUETYPE> force_(nall * 3, 0.0), virial(nframes * 9, 0.0);
   dp.compute(ener, force_, virial, coord_cpy2, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   // fold back
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);
@@ -1284,7 +1284,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesSingleParam,
   std::vector<VALUETYPE> force_(nall * 3, 0.0), virial(nframes * 9, 0.0),
       atomic_energy, atomic_virial;
   dp.compute(ener, force_, virial, atomic_energy, atomic_virial, coord_cpy2,
-             atype_cpy, box, nall - nloc, inlist, 0, fparam, aparam);
+             atype_cpy, box, nall - nloc, inlist, 0, fparam, {}, aparam);
   // fold back
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3, nframes);

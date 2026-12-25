@@ -96,9 +96,9 @@ TYPED_TEST(TestInferDeepPotModeDeviFparamAparam, cpu_build_nlist) {
   std::vector<double> edir(nmodel), emd;
   std::vector<std::vector<VALUETYPE> > fdir(nmodel), vdir(nmodel), fmd(nmodel),
       vmd;
-  dp0.compute(edir[0], fdir[0], vdir[0], coord, atype, box, fparam, aparam);
-  dp1.compute(edir[1], fdir[1], vdir[1], coord, atype, box, fparam, aparam);
-  dp_md.compute(emd, fmd, vmd, coord, atype, box, fparam, aparam);
+  dp0.compute(edir[0], fdir[0], vdir[0], coord, atype, box, fparam, {}, aparam);
+  dp1.compute(edir[1], fdir[1], vdir[1], coord, atype, box, fparam, {}, aparam);
+  dp_md.compute(emd, fmd, vmd, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(edir.size(), emd.size());
   EXPECT_EQ(fdir.size(), fmd.size());
@@ -135,10 +135,10 @@ TYPED_TEST(TestInferDeepPotModeDeviFparamAparam, cpu_build_nlist_atomic) {
   std::vector<std::vector<VALUETYPE> > fdir(nmodel), vdir(nmodel), fmd(nmodel),
       vmd, aedir(nmodel), aemd, avdir(nmodel), avmd(nmodel);
   dp0.compute(edir[0], fdir[0], vdir[0], aedir[0], avdir[0], coord, atype, box,
-              fparam, aparam);
+              fparam, {}, aparam);
   dp1.compute(edir[1], fdir[1], vdir[1], aedir[1], avdir[1], coord, atype, box,
-              fparam, aparam);
-  dp_md.compute(emd, fmd, vmd, aemd, avmd, coord, atype, box, fparam, aparam);
+              fparam, {}, aparam);
+  dp_md.compute(emd, fmd, vmd, aemd, avmd, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(edir.size(), emd.size());
   EXPECT_EQ(fdir.size(), fmd.size());
@@ -197,11 +197,11 @@ TYPED_TEST(TestInferDeepPotModeDeviFparamAparam, cpu_lmp_list) {
   std::vector<std::vector<VALUETYPE> > fdir_(nmodel), fdir(nmodel),
       vdir(nmodel), fmd_, fmd(nmodel), vmd;
   dp0.compute(edir[0], fdir_[0], vdir[0], coord_cpy, atype_cpy, box,
-              nall - nloc, inlist, 0, fparam, aparam);
+              nall - nloc, inlist, 0, fparam, {}, aparam);
   dp1.compute(edir[1], fdir_[1], vdir[1], coord_cpy, atype_cpy, box,
-              nall - nloc, inlist, 0, fparam, aparam);
+              nall - nloc, inlist, 0, fparam, {}, aparam);
   dp_md.compute(emd, fmd_, vmd, coord_cpy, atype_cpy, box, nall - nloc, inlist,
-                0, fparam, aparam);
+                0, fparam, {}, aparam);
   for (int kk = 0; kk < nmodel; ++kk) {
     _fold_back<VALUETYPE>(fdir[kk], fdir_[kk], mapping, nloc, nall, 3);
     _fold_back<VALUETYPE>(fmd[kk], fmd_[kk], mapping, nloc, nall, 3);
@@ -255,11 +255,11 @@ TYPED_TEST(TestInferDeepPotModeDeviFparamAparam, cpu_lmp_list_atomic) {
       vdir(nmodel), fmd_, fmd(nmodel), vmd, aedir(nmodel), aemd, avdir(nmodel),
       avdir_(nmodel), avmd(nmodel), avmd_;
   dp0.compute(edir[0], fdir_[0], vdir[0], aedir[0], avdir_[0], coord_cpy,
-              atype_cpy, box, nall - nloc, inlist, 0, fparam, aparam);
+              atype_cpy, box, nall - nloc, inlist, 0, fparam, {}, aparam);
   dp1.compute(edir[1], fdir_[1], vdir[1], aedir[1], avdir_[1], coord_cpy,
-              atype_cpy, box, nall - nloc, inlist, 0, fparam, aparam);
+              atype_cpy, box, nall - nloc, inlist, 0, fparam, {}, aparam);
   dp_md.compute(emd, fmd_, vmd, aemd, avmd_, coord_cpy, atype_cpy, box,
-                nall - nloc, inlist, 0, fparam, aparam);
+                nall - nloc, inlist, 0, fparam, {}, aparam);
   for (int kk = 0; kk < nmodel; ++kk) {
     _fold_back<VALUETYPE>(fdir[kk], fdir_[kk], mapping, nloc, nall, 3);
     _fold_back<VALUETYPE>(fmd[kk], fmd_[kk], mapping, nloc, nall, 3);
@@ -325,11 +325,11 @@ TYPED_TEST(TestInferDeepPotModeDeviFparamAparam, cpu_lmp_list_std) {
       vdir(nmodel), fmd_, fmd(nmodel), vmd;
   std::vector<std::vector<VALUETYPE> > aemd(nmodel), aemd_, avmd(nmodel), avmd_;
   dp0.compute(edir[0], fdir_[0], vdir[0], coord_cpy, atype_cpy, box,
-              nall - nloc, inlist, 0, fparam, aparam);
+              nall - nloc, inlist, 0, fparam, {}, aparam);
   dp1.compute(edir[1], fdir_[1], vdir[1], coord_cpy, atype_cpy, box,
-              nall - nloc, inlist, 0, fparam, aparam);
+              nall - nloc, inlist, 0, fparam, {}, aparam);
   dp_md.compute(emd, fmd_, vmd, aemd_, avmd_, coord_cpy, atype_cpy, box,
-                nall - nloc, inlist, 0, fparam, aparam);
+                nall - nloc, inlist, 0, fparam, {}, aparam);
   for (int kk = 0; kk < nmodel; ++kk) {
     _fold_back<VALUETYPE>(fdir[kk], fdir_[kk], mapping, nloc, nall, 3);
     _fold_back<VALUETYPE>(fmd[kk], fmd_[kk], mapping, nloc, nall, 3);

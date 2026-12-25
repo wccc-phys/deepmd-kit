@@ -117,7 +117,7 @@ TYPED_TEST(TestInferDpa1GraphAparamPtExpt, cpu_build_nlist_aparam2) {
   deepmd::DeepPot& dp = this->dp;
   double ener;
   std::vector<VALUETYPE> force, virial;
-  dp.compute(ener, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(ener, force, virial, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(force.size(), static_cast<size_t>(natoms * 3));
   EXPECT_EQ(virial.size(), 9u);
@@ -166,7 +166,7 @@ TYPED_TEST(TestInferDpa1GraphAparamPtExpt, lammps_nlist_aparam2) {
   double ener;
   std::vector<VALUETYPE> force_, virial;
   dp.compute(ener, force_, virial, coord_cpy, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3);
 

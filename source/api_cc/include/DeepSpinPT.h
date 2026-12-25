@@ -289,6 +289,11 @@ class DeepSpinPT : public DeepSpinBackend {
   int dfparam;
   int duparam{0};
   bool has_default_uparam_{false};
+  // Whether the frozen model exports the uparam accessors (get_dim_uparam
+  // and friends).  Models exported before the DeePUV uparam channel lack
+  // both the accessors and the uparam argument of forward/forward_lower,
+  // so they are evaluated through the pre-uparam signatures.
+  bool uparam_supported_{false};
   std::vector<double> default_uparam_;
   std::vector<double> uparam_;
   int daparam;

@@ -111,7 +111,7 @@ TYPED_TEST(TestInferDeepPotDefaultFParam, cpu_build_nlist_empty_fparam) {
   double ener;
   std::vector<VALUETYPE> force, virial;
   std::vector<VALUETYPE> empty_fparam;
-  dp.compute(ener, force, virial, coord, atype, box, empty_fparam, aparam);
+  dp.compute(ener, force, virial, coord, atype, box, empty_fparam, {}, aparam);
 
   EXPECT_EQ(force.size(), natoms * 3);
   EXPECT_EQ(virial.size(), 9);
@@ -139,7 +139,7 @@ TYPED_TEST(TestInferDeepPotDefaultFParam, cpu_build_nlist_explicit_fparam) {
   deepmd::hpp::DeepPot& dp = this->dp;
   double ener;
   std::vector<VALUETYPE> force, virial;
-  dp.compute(ener, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(ener, force, virial, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(force.size(), natoms * 3);
   EXPECT_EQ(virial.size(), 9);

@@ -297,7 +297,7 @@ void check_fparam_compute_double(DP_DeepPot* dp,
   std::vector<double> atomic_energy(natoms);
   std::vector<double> atomic_virial(natoms * 9);
   DP_DeepPotCompute2(dp, 1, natoms, coord.data(), atype.data(), box.data(),
-                     fparam.data(), nullptr, aparam.data(), &energy,
+                     fparam.data(), aparam.data(), nullptr, &energy,
                      force.data(), virial.data(), atomic_energy.data(),
                      atomic_virial.data());
 
@@ -338,7 +338,7 @@ void check_fparam_compute_float(DP_DeepPot* dp,
   std::vector<float> atomic_energy(natoms);
   std::vector<float> atomic_virial(natoms * 9);
   DP_DeepPotComputef2(dp, 1, natoms, coord.data(), atype.data(), box.data(),
-                      fparam.data(), nullptr, aparam.data(), &energy,
+                      fparam.data(), aparam.data(), nullptr, &energy,
                       force.data(), virial.data(), atomic_energy.data(),
                       atomic_virial.data());
 

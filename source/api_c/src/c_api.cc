@@ -770,7 +770,7 @@ inline void DP_DeepPotComputeMixedType_variant(DP_DeepPot* dp,
 
   DP_REQUIRES_OK(
       dp, dp->dp.compute_mixed_type(e, f, v, ae, av, nframes, coord_, atype_,
-                                    cell_, fparam_, aparam_, uparam_));
+                                    cell_, fparam_, uparam_, aparam_));
   // copy from C++ vectors to C arrays, if not NULL pointer
   if (energy) {
     std::copy(e.begin(), e.end(), energy);

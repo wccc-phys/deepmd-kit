@@ -139,7 +139,7 @@ TYPED_TEST(TestInferDpa1GraphPtExpt, rejects_aparam_for_zero_width_model) {
   std::vector<VALUETYPE> invalid_aparam = {static_cast<VALUETYPE>(0)};
 
   EXPECT_THROW(this->dp.compute(ener, force, virial, this->coord, this->atype,
-                                this->box, fparam, invalid_aparam),
+                                this->box, fparam, {}, invalid_aparam),
                deepmd::deepmd_exception);
 }
 

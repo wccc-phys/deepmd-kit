@@ -107,7 +107,17 @@ void DeepSpinPT::init(const std::string& model,
   } else {
     has_default_fparam_ = false;
   }
-  duparam = module.run_method("get_dim_uparam").toInt();
+  // Guarded with find_method so .pth models exported before the uparam
+  // support (which lack these jit-exported methods) keep loading with
+  // duparam=0 and are evaluated through the pre-uparam forward signatures
+  // (no uparam argument).
+  if (module.find_method("get_dim_uparam")) {
+    uparam_supported_ = true;
+    duparam = module.run_method("get_dim_uparam").toInt();
+  } else {
+    uparam_supported_ = false;
+    duparam = 0;
+  }
   if (module.find_method("has_default_uparam")) {
     has_default_uparam_ = module.run_method("has_default_uparam").toBool();
   } else {
@@ -237,20 +247,36 @@ void DeepSpinPT::compute(ENERGYVTYPE& ener,
             options)
             .to(device);
   }
-  auto outputs =
-      (do_message_passing)
-          ? module
-                .run_method("forward_lower", coord_wrapped_Tensor, atype_Tensor,
-                            spin_wrapped_Tensor, firstneigh_tensor,
-                            mapping_tensor, fparam_tensor, uparam_tensor,
-                            aparam_tensor, do_atom_virial_tensor, comm_dict)
-                .toGenericDict()
-          : module
-                .run_method("forward_lower", coord_wrapped_Tensor, atype_Tensor,
-                            spin_wrapped_Tensor, firstneigh_tensor,
-                            mapping_tensor, fparam_tensor, uparam_tensor,
-                            aparam_tensor, do_atom_virial_tensor)
-                .toGenericDict();
+  // Legacy models (exported before the uparam support) lack the uparam
+  // slot and are called through the pre-uparam signature without it;
+  // passing uparam positionally would shift aparam/do_atomic_virial by one.
+  c10::IValue outputs_ival;
+  if (uparam_supported_) {
+    outputs_ival =
+        (do_message_passing)
+            ? module.run_method("forward_lower", coord_wrapped_Tensor,
+                                atype_Tensor, spin_wrapped_Tensor,
+                                firstneigh_tensor, mapping_tensor, fparam_tensor,
+                                uparam_tensor, aparam_tensor,
+                                do_atom_virial_tensor, comm_dict)
+            : module.run_method("forward_lower", coord_wrapped_Tensor,
+                                atype_Tensor, spin_wrapped_Tensor,
+                                firstneigh_tensor, mapping_tensor, fparam_tensor,
+                                uparam_tensor, aparam_tensor,
+                                do_atom_virial_tensor);
+  } else {
+    outputs_ival =
+        (do_message_passing)
+            ? module.run_method("forward_lower", coord_wrapped_Tensor,
+                                atype_Tensor, spin_wrapped_Tensor,
+                                firstneigh_tensor, mapping_tensor, fparam_tensor,
+                                aparam_tensor, do_atom_virial_tensor, comm_dict)
+            : module.run_method("forward_lower", coord_wrapped_Tensor,
+                                atype_Tensor, spin_wrapped_Tensor,
+                                firstneigh_tensor, mapping_tensor, fparam_tensor,
+                                aparam_tensor, do_atom_virial_tensor);
+  }
+  auto outputs = outputs_ival.toGenericDict();
   c10::IValue energy_ = outputs.at("energy");
   c10::IValue force_ = outputs.at("extended_force");
   c10::IValue force_mag_ = outputs.at("extended_force_mag");
@@ -417,7 +443,12 @@ void DeepSpinPT::compute(ENERGYVTYPE& ener,
                          {1, static_cast<std::int64_t>(uparam.size())}, options)
             .to(device);
   }
-  inputs.push_back(uparam_tensor);
+  // Only threaded into forward() for models that have the uparam slot, so
+  // models exported before the uparam support keep the pre-uparam
+  // signature.
+  if (uparam_supported_) {
+    inputs.push_back(uparam_tensor);
+  }
   c10::optional<torch::Tensor> aparam_tensor;
   if (!aparam.empty()) {
     aparam_tensor =

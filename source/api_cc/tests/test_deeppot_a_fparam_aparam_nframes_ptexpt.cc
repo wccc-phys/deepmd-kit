@@ -111,7 +111,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesPtExpt, cpu_build_nlist) {
   deepmd::DeepPot& dp = this->dp;
   std::vector<double> ener;
   std::vector<VALUETYPE> force, virial;
-  dp.compute(ener, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(ener, force, virial, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(ener.size(), nframes);
   EXPECT_EQ(force.size(), nframes * natoms * 3);
@@ -146,7 +146,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesPtExpt, cpu_build_nlist_atomic) {
   std::vector<double> ener;
   std::vector<VALUETYPE> force, virial, atom_ener, atom_vir;
   dp.compute(ener, force, virial, atom_ener, atom_vir, coord, atype, box,
-             fparam, aparam);
+             fparam, {}, aparam);
 
   EXPECT_EQ(ener.size(), nframes);
   EXPECT_EQ(force.size(), nframes * natoms * 3);
@@ -181,7 +181,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesPtExpt,
   std::vector<VALUETYPE> virial;
 
   EXPECT_THROW(this->dp.compute(ener, force, virial, this->coord, this->atype,
-                                this->box, this->fparam, invalid_aparam),
+                                this->box, this->fparam, {}, invalid_aparam),
                deepmd::deepmd_exception);
 }
 
@@ -195,7 +195,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesPtExpt,
   std::vector<VALUETYPE> virial;
 
   this->dp.compute(ener, force, virial, this->coord, this->atype, this->box,
-                   this->fparam, broadcast_aparam);
+                   this->fparam, {}, broadcast_aparam);
 
   ASSERT_EQ(ener.size(), static_cast<std::size_t>(this->nframes));
   EXPECT_NEAR(ener[0], ener[1], EPSILON);
@@ -210,7 +210,7 @@ TYPED_TEST(TestInferDeepPotAFparamAparamNFramesPtExpt,
   std::vector<VALUETYPE> virial;
 
   this->dp.compute(ener, force, virial, this->coord, this->atype, this->box,
-                   broadcast_fparam, this->aparam);
+                   broadcast_fparam, {}, this->aparam);
 
   ASSERT_EQ(ener.size(), static_cast<std::size_t>(this->nframes));
   EXPECT_NEAR(ener[0], ener[1], EPSILON);

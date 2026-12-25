@@ -122,6 +122,16 @@ void DeepTensorPT::init(const std::string& model,
   auto task_dim_result = module.run_method("get_task_dim");
   odim = task_dim_result.toInt();
 
+  // Guarded with find_method so .pth models exported before the uparam
+  // support (which lack these jit-exported methods) keep loading; such
+  // models are evaluated through the pre-uparam forward signatures (no
+  // uparam argument).
+  if (module.find_method("get_dim_uparam")) {
+    uparam_supported_ = true;
+  } else {
+    uparam_supported_ = false;
+  }
+
   // Get type map and set up sel_type
   auto type_map_result = module.run_method("get_type_map");
   auto type_map_list = type_map_result.toList();
@@ -197,9 +207,13 @@ void DeepTensorPT::compute(std::vector<VALUETYPE>& global_tensor,
   inputs.push_back(atype_tensor);
   inputs.push_back(box_tensor);
 
-  // Add None for fparam, uparam and aparam (not used by tensor models)
+  // Add None for fparam, uparam and aparam (not used by tensor models).
+  // The uparam slot only exists in models exported after the uparam
+  // support landed; legacy models are called without it.
   inputs.push_back(torch::jit::IValue());  // fparam = None
-  inputs.push_back(torch::jit::IValue());  // uparam = None
+  if (uparam_supported_) {
+    inputs.push_back(torch::jit::IValue());  // uparam = None
+  }
   inputs.push_back(torch::jit::IValue());  // aparam = None
   inputs.push_back(request_deriv);         // do_atomic_virial
 
@@ -326,13 +340,22 @@ void DeepTensorPT::compute(std::vector<VALUETYPE>& global_tensor,
   c10::optional<torch::Tensor> aparam_tensor;
   c10::optional<torch::Tensor> mapping_tensor;
 
-  // Use forward_lower method following DeepPotPT pattern
+  // Use forward_lower method following DeepPotPT pattern.  Legacy models
+  // (exported before the uparam support) lack the uparam slot and are
+  // called through the pre-uparam signature without it; passing uparam
+  // positionally would shift aparam/do_atomic_virial by one.
   c10::Dict<c10::IValue, c10::IValue> outputs =
-      module
-          .run_method("forward_lower", coord_wrapped_Tensor, atype_Tensor,
-                      firstneigh_tensor, mapping_tensor, fparam_tensor,
-                      uparam_tensor, aparam_tensor, do_atom_virial_tensor)
-          .toGenericDict();
+      (uparam_supported_)
+          ? module
+                .run_method("forward_lower", coord_wrapped_Tensor, atype_Tensor,
+                            firstneigh_tensor, mapping_tensor, fparam_tensor,
+                            uparam_tensor, aparam_tensor, do_atom_virial_tensor)
+                .toGenericDict()
+          : module
+                .run_method("forward_lower", coord_wrapped_Tensor, atype_Tensor,
+                            firstneigh_tensor, mapping_tensor, fparam_tensor,
+                            aparam_tensor, do_atom_virial_tensor)
+                .toGenericDict();
 
   // Extract outputs following DeepPotPT pattern
   c10::IValue global_dipole_;

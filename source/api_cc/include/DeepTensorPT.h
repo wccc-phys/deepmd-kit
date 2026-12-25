@@ -232,6 +232,11 @@ class DeepTensorPT : public DeepTensorBase {
   mutable torch::jit::script::Module module;
   int gpu_id;
   bool gpu_enabled;
+  // Whether the frozen model exports the uparam accessors (get_dim_uparam
+  // and friends).  Models exported before the DeePUV uparam channel lack
+  // both the accessors and the uparam argument of forward/forward_lower,
+  // so they are evaluated through the pre-uparam signatures.
+  bool uparam_supported_{false};
   NeighborListData nlist_data;
   // Neighbor list tensors for efficient computation
   at::Tensor firstneigh_tensor;

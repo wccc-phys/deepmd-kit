@@ -117,7 +117,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_build_nlist) {
   deepmd::hpp::DeepPot& dp = this->dp;
   double ener;
   std::vector<VALUETYPE> force, virial;
-  dp.compute(ener, force, virial, coord, atype, box, fparam, aparam);
+  dp.compute(ener, force, virial, coord, atype, box, fparam, {}, aparam);
 
   EXPECT_EQ(force.size(), natoms * 3);
   EXPECT_EQ(virial.size(), 9);
@@ -148,7 +148,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_build_nlist_atomic) {
   double ener;
   std::vector<VALUETYPE> force, virial, atom_ener, atom_vir;
   dp.compute(ener, force, virial, atom_ener, atom_vir, coord, atype, box,
-             fparam, aparam);
+             fparam, {}, aparam);
 
   EXPECT_EQ(force.size(), natoms * 3);
   EXPECT_EQ(virial.size(), 9);
@@ -200,7 +200,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_lmp_nlist) {
   double ener;
   std::vector<VALUETYPE> force_, virial;
   dp.compute(ener, force_, virial, coord_cpy, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3);
 
@@ -219,7 +219,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_lmp_nlist) {
   std::fill(force_.begin(), force_.end(), 0.0);
   std::fill(virial.begin(), virial.end(), 0.0);
   dp.compute(ener, force_, virial, coord_cpy, atype_cpy, box, nall - nloc,
-             inlist, 1, fparam, aparam);
+             inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3);
 
   EXPECT_EQ(force.size(), natoms * 3);
@@ -265,7 +265,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_lmp_nlist_atomic) {
   std::vector<VALUETYPE> force_, atom_ener_, atom_vir_, virial;
   std::vector<VALUETYPE> force, atom_ener, atom_vir;
   dp.compute(ener, force_, virial, atom_ener_, atom_vir_, coord_cpy, atype_cpy,
-             box, nall - nloc, inlist, 0, fparam, aparam);
+             box, nall - nloc, inlist, 0, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3);
   _fold_back<VALUETYPE>(atom_ener, atom_ener_, mapping, nloc, nall, 1);
   _fold_back<VALUETYPE>(atom_vir, atom_vir_, mapping, nloc, nall, 9);
@@ -295,7 +295,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_lmp_nlist_atomic) {
   std::fill(atom_ener_.begin(), atom_ener_.end(), 0.0);
   std::fill(atom_vir_.begin(), atom_vir_.end(), 0.0);
   dp.compute(ener, force_, virial, atom_ener_, atom_vir_, coord_cpy, atype_cpy,
-             box, nall - nloc, inlist, 1, fparam, aparam);
+             box, nall - nloc, inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3);
   _fold_back<VALUETYPE>(atom_ener, atom_ener_, mapping, nloc, nall, 1);
   _fold_back<VALUETYPE>(atom_vir, atom_vir_, mapping, nloc, nall, 9);
@@ -350,7 +350,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_lmp_nlist_2rc) {
   double ener;
   std::vector<VALUETYPE> force_(nall * 3, 0.0), virial(9, 0.0);
   dp.compute(ener, force_, virial, coord_cpy, atype_cpy, box, nall - nloc,
-             inlist, 0, fparam, aparam);
+             inlist, 0, fparam, {}, aparam);
   std::vector<VALUETYPE> force;
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3);
 
@@ -369,7 +369,7 @@ TYPED_TEST(TestInferDeepPotAFParamAParam, cpu_lmp_nlist_2rc) {
   std::fill(force_.begin(), force_.end(), 0.0);
   std::fill(virial.begin(), virial.end(), 0.0);
   dp.compute(ener, force_, virial, coord_cpy, atype_cpy, box, nall - nloc,
-             inlist, 1, fparam, aparam);
+             inlist, 1, fparam, {}, aparam);
   _fold_back<VALUETYPE>(force, force_, mapping, nloc, nall, 3);
 
   EXPECT_EQ(force.size(), natoms * 3);
@@ -437,6 +437,6 @@ TYPED_TEST(TestInferAParamNAll, cpu_lmp_nlist) {
   double ener;
   std::vector<VALUETYPE> force_, virial;
   dp.compute(ener, force_, virial, coord_cpy, atype_cpy, box, nall - nloc,
-             inlist, 0, std::vector<VALUETYPE>(), aparam_cpy);
+             inlist, 0, std::vector<VALUETYPE>(), {}, aparam_cpy);
   // just check if the interface accepts nall aparam; no interest with results
 }
