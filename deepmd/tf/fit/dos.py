@@ -806,10 +806,19 @@ class DOSFitting(Fitting):
             "resnet_dt": self.resnet_dt,
             "numb_fparam": self.numb_fparam,
             "numb_aparam": self.numb_aparam,
-            "numb_uparam": self.numb_uparam,
+            # uparam is a DeePUV extension; omit its config for
+            # fittings without it so plain models serialize like upstream and
+            # backends predating uparam (e.g. Paddle) accept them unchanged.
+            **(
+                {
+                    "numb_uparam": self.numb_uparam,
+                    "default_uparam": self.default_uparam,
+                }
+                if self.default_uparam is not None
+                else {}
+            ),
             "dim_case_embd": self.dim_case_embd,
             "default_fparam": self.default_fparam,
-            "default_uparam": self.default_uparam,
             "rcond": self.rcond,
             "trainable": self.trainable,
             "vacuum_ref": False,
@@ -835,8 +844,17 @@ class DOSFitting(Fitting):
                 "bias_atom_e": self.bias_dos,
                 "fparam_avg": self.fparam_avg,
                 "fparam_inv_std": self.fparam_inv_std,
-                "uparam_avg": self.uparam_avg,
-                "uparam_inv_std": self.uparam_inv_std,
+                # uparam is a DeePUV extension; omit its statistics for
+                # fittings without it so plain models serialize like upstream
+                # and the cross-backend round trips stay key-for-key equal.
+                **(
+                    {
+                        "uparam_avg": self.uparam_avg,
+                        "uparam_inv_std": self.uparam_inv_std,
+                    }
+                    if self.numb_uparam > 0
+                    else {}
+                ),
                 "aparam_avg": self.aparam_avg,
                 "aparam_inv_std": self.aparam_inv_std,
                 "case_embd": None,

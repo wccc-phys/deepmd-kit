@@ -808,9 +808,18 @@ class GeneralFitting(Fitting):
             "numb_aparam": self.numb_aparam,
             "dim_case_embd": self.dim_case_embd,
             "default_fparam": self.default_fparam,
-            "numb_uparam": self.numb_uparam,
-            "default_uparam": self.default_uparam,
-            "uparam_mode": self.uparam_mode,
+            # uparam is a DeePUV extension; omit its config for
+            # fittings without it so plain models serialize like upstream and
+            # backends predating uparam (e.g. Paddle) accept them unchanged.
+            **(
+                {
+                    "numb_uparam": self.numb_uparam,
+                    "default_uparam": self.default_uparam,
+                    "uparam_mode": self.uparam_mode,
+                }
+                if self.default_uparam is not None
+                else {}
+            ),
             "activation_function": self.activation_function,
             "precision": self.precision,
             "mixed_types": self.mixed_types,
