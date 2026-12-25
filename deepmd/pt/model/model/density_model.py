@@ -58,11 +58,17 @@ class GridDensityModel(DPModelCommon, DPDensityModel_):
         atype: torch.Tensor,
         box: torch.Tensor | None = None,
         fparam: torch.Tensor | None = None,
+        # accepted for call-site compatibility; density models take no uparam
+        uparam: torch.Tensor | None = None,
         aparam: torch.Tensor | None = None,
         do_atomic_virial: bool = False,
         charge_spin: torch.Tensor | None = None,
         grid: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
+        if uparam is not None:
+            raise NotImplementedError(
+                "uparam (DFT+U) is not supported by the density model."
+            )
         assert grid is not None
         model_ret = self.forward_common(
             coord,

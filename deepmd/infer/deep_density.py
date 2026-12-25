@@ -109,9 +109,12 @@ class DeepDensity(DeepEval):
             atom_types,
             fparam,
             aparam,
-            nframes,
             _,
-        ) = self._standard_input(coords, cells, atom_types, fparam, aparam, mixed_type)
+            nframes,
+            natoms,
+        ) = self._standard_input(
+            coords, cells, atom_types, fparam, aparam, None, mixed_type
+        )
         grid = self._standard_grid(grid, nframes)
         if grid_batch_size is not None and grid_batch_size <= 0:
             raise ValueError("grid_batch_size must be positive or None")
